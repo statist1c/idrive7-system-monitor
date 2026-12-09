@@ -69,10 +69,18 @@ const rowHeight = 38;
 
 function tab(dataDir, sample, redraw) {
     const preview = {
-        uids: { free: 12, orphaned: 2 }, snapshots: [{ name: 'Maintenance backup', files: 24 }],
-        orphans: { rows: [{ uid: 12240, id: 'example_app', version: '1.0.0', reason: 'Sample Store-managed home' },
-            { uid: 12241, id: 'example_native', version: '2.0.0', installedVersion: '2.0.0',
-                reason: 'Sample native app with a matching registered version' }] }
+        uids: { free: 12, orphaned: 12 }, snapshots: [{ name: 'Maintenance backup', files: 24 }],
+        orphans: { rows: [
+            ...[12270,12271,12272,12273,12274].map(uid => ({
+                uid, id: 'trigger_service', reason: 'Registered copy uses UID 12244'
+            })),
+            ...[12280,12281,12282,12283].map(uid => ({
+                uid, id: 'ts_battery_guard', reason: 'Registered copy uses UID 12218'
+            })),
+            ...[12290,12291,12292].map(uid => ({
+                uid, id: 'x_call', reason: 'Registered copy uses UID 12228'
+            }))
+        ] }
     };
     let report = sample ? preview : {}, pending = false, error = '', page = 'orphans', chosen = null, prompt = null, scroll = 0;
     let parent = null, scannedAt = null, reviewed = null;
@@ -207,8 +215,13 @@ function tab(dataDir, sample, redraw) {
             const compact = page === 'orphans';
             const height = step - (compact ? 3 : 8);
             cv.roundRect(480, y, 1060, height, 10, index % 2 ? t.panelBottom : t.panelTop);
-            cv.text(fit(cv, entry[0], 980, 24, { literal: true, font: 'bold' }), 497, y + (compact ? entry[1] ? 15 : 24 : 23), 24, entry[3] ? t.cold : t.text, { font: 'bold', literal: true });
-            if (entry[1]) cv.text(fit(cv, entry[1], 1000, 18, { literal: true }), 497, y + (compact ? 31 : 44), 18, t.dim, { literal: true });
+            const titleSize = compact && entry[1] ? 16 : 24;
+            const subtitleSize = compact ? 13 : 18;
+            cv.text(fit(cv, entry[0], 980, titleSize, { literal: true, font: 'bold' }), 497,
+                y + (compact ? entry[1] ? 16 : 24 : 23), titleSize, entry[3] ? t.cold : t.text,
+                { font: 'bold', literal: true });
+            if (entry[1]) cv.text(fit(cv, entry[1], 1000, subtitleSize, { literal: true }), 497,
+                y + (compact ? 34 : 44), subtitleSize, t.dim, { literal: true });
             if (entry[2] && !pending) cv.target(480, y, 1060, height, entry[2], 'maintenance-row-' + (scroll + index));
         });
         if (entries.length > visible) {

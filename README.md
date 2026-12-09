@@ -25,6 +25,8 @@ Shows what uses the head unit's memory and processor, like a computer's activity
 
 ## Maintenance tab
 
+> **Use Maintenance with care.** The required **System Monitor Maintenance Tool** can stop a running app. Use **Kill process** while parked and confirm you have selected the intended app. Stopping it can interrupt what it is doing or lose unsaved work. The tool only accepts eligible Store-installed third-party processes.
+
 Open **Maintenance** between **Processes** and **Settings**. It starts with an orphaned UID scan, groups apps by count, and shows the last successful scan time. The Back button in a UID or backup detail returns to the previous scroll position.
 
 **System Monitor Maintenance Tool** runs as a separate local service. It uses the supported Store tool installation path and requires no patches to Updater or Deploy. It provides UID inventory, orphan review, and existing backup listing, preview and verification. **Kill process** requests a confirmed graceful stop for eligible Store-installed third-party apps.
@@ -35,13 +37,13 @@ The standalone tool disables snapshot creation, package restore and UID reclaim.
 | :---: | :---: |
 | ![System Monitor Processor](docs/screenshots/sys_monitor_processor.png) | ![System Monitor Processes](docs/screenshots/sys_monitor_processes.png) |
 
-The screenshots show the sample data it uses in the emulator.
+These previews were captured from the current System Monitor emulator using sample data. The process detail preview shows the disabled stop control for a protected head-unit process.
 
 ### Full-header previews
 
-| Overview | Maintenance | Process detail |
+| Maintenance | UID details | Process details |
 | --- | --- | --- |
-| ![System Monitor overview](docs/screenshots/maintenance-header-overview.png) | ![Maintenance orphan scan](docs/screenshots/maintenance-header-orphans.png) | ![Process details with stop control](docs/screenshots/maintenance-header-process.png) |
+| ![Grouped orphaned UIDs and scrollbar](docs/screenshots/maintenance-header-orphans.png) | ![UID details and Back button](docs/screenshots/maintenance-uid-detail.png) | ![Process details with the stop control](docs/screenshots/maintenance-header-process.png) |
 
 ### No temperature tile?
 

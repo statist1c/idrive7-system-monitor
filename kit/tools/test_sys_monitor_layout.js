@@ -273,6 +273,8 @@ async function scenario(m, name) {
     await a.tab(1); a.look('processor');
     await a.tab(3); a.look('maintenance');
     await a.tap('maintenance-scan'); a.look('maintenance orphan scan');
+    await a.tap('maintenance-row-1'); a.look('maintenance UID detail');
+    await a.tap('maintenance-back');
     await a.tab(2); a.look('processes');
     // every column, both ways round
     for (const by of ['name', 'count', 'mem', 'pct', 'grow', 'cpu']) {
