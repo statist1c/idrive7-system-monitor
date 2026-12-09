@@ -332,9 +332,17 @@ if (require.main === module) {
         /^sys_monitor(?:[2-9]|[1-9]\d+)?$/), handle);
     serve('devconnect.sock', () => appUID('statist1c/DevConnect', 'devconnect_live',
         /^devconnect_live(?:[2-9]|[1-9]\d+)?$/), request => {
-        if (request.action !== 'cleaner-status' && request.action !== 'cleaner-automatic')
+        if (!['cleaner-status','cleaner-automatic','cleaner-queue'].includes(request.action))
             throw new Error('Maintenance action unavailable');
-        return cleanerControl(request);
+        const report = cleanerControl(request);
+        if (!report.installed || report.upgradeRequired) return report;
+        const rows = inventory().orphans.rows;
+        report.orphans = rows.sort((a,b) => (a.id || '').localeCompare(b.id || '') ||
+            (b.modifiedAt || 0) - (a.modifiedAt || 0) || b.uid - a.uid)
+            .map(({uid,id,modifiedAt,canQueue}) => ({uid,id,modifiedAt,canQueue:canQueue === true}));
+        const queued = optional(path.join(cleanerDirectory,'manual-request.json'));
+        report.queuedUid = queued && Number.isSafeInteger(queued.uid) ? queued.uid : null;
+        return report;
     });
 }
 module.exports = {readProcess};
