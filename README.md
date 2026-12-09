@@ -4,13 +4,13 @@ An activity monitor for BMW iDrive 7 head units (MGU): what uses the head unit's
 
 | App | Version | Internet | Reads from the car |
 | :--- | :---: | :---: | :--- |
-| [System Monitor](#system-monitor) | 1.1.3 | No | Head-unit processes and app inventory |
+| [System Monitor](#system-monitor) | 1.1.4 | No | Head-unit processes and app inventory |
 
 ## Install
 
 1. In the car, open **MGU Store > Sources > Add source** and enter `statist1c/idrive7-system-monitor`.
 2. Add `cauliflowermossgrape/idrive7-apps` as a source too, and install the renderer (`idrive7-renderd`) and the controller gate (`mgu-inputgate`) from it. Most cars that run these apps already have them.
-3. Install System Monitor. New versions show up in the store.
+3. Install System Monitor. MGU Store installs **System Monitor Maintenance Tool** from the same source as a required dependency before installing the app. New versions show up in the Store.
 
 ## System Monitor
 
@@ -25,15 +25,11 @@ Shows what uses the head unit's memory and processor, like a computer's activity
 
 ## Maintenance tab
 
-Open **Maintenance** between **Processes** and **Settings**.
+Open **Maintenance** between **Processes** and **Settings**. It starts with an orphaned UID scan, groups apps by count, and shows the last successful scan time. The Back button in a UID or backup detail returns to the previous scroll position.
 
-- **Backups** creates an inventory backup of app registry metadata, UID records and staged packages. Open a backup to verify it or preview which packages can be restored. MainApp installs a staged package for a missing app and assigns its UID at the next start.
-- **Scan orphaned UIDs** is the first Maintenance button, followed by **Backups** and **Create backup**. The scan groups apps by orphan count, largest first. The blue group header shows the registered copy’s UID when known. Select a UID row to see its details and available actions. Choose **Leave unchanged**, **Archive only**, or **Archive and reclaim**. A BMW duplicate can be reclaimed only when its registered counterpart has the same version and identical source files and the orphan has no files outside its source directory.
-- **Queued actions** run before MainApp starts. Reclaim verifies the archive and checks the UID and home again before removal. You can cancel a queued action from the scan page.
+**System Monitor Maintenance Tool** runs as a separate local service. It uses the supported Store tool installation path and requires no patches to Updater or Deploy. It provides UID inventory, orphan review, and existing backup listing, preview and verification. **Kill process** requests a confirmed graceful stop for eligible Store-installed third-party apps.
 
-The Maintenance tab and process stop use the [matching updater and deploy patch](deploy/maintenance-backend.patch). The original monitoring pages are available without that backend.
-
-The Maintenance tab needs a compatible updater and deploy tool on the head unit. A read-only backend can provide the UID inventory and orphan scan while backup creation, restore, UID changes, and process stop remain disabled. If the tab shows **Maintenance setup required**, the updater has not issued this app its maintenance credential.
+The standalone tool disables snapshot creation, package restore and UID reclaim. Where the standalone tool is absent, System Monitor can still connect to a compatible installation of the earlier updater-backed patch.
 
 | Processor | Processes |
 | :---: | :---: |
@@ -53,7 +49,7 @@ The temperature comes from the kernel's sensors (`/sys/class/thermal` and `/sys/
 
 ## Development
 
-The Maintenance tab and process stop require the matching MGU Store updater and deploy changes in `deploy/maintenance-backend.patch`. The backend patch targets mgu-store tag `mgu-deploy@0.8.32`. System Monitor uses a scoped local capability and keeps its monitoring screens available without the backend.
+The legacy patch in `deploy/maintenance-backend.patch` targets mgu-store tag `mgu-deploy@0.8.32`. System Monitor keeps its monitoring screens available without a Maintenance backend.
 
 - `python3 kit/tools/build.py sys_monitor` builds `dist/sys_monitor@<version>.mgu`. It needs `oap-sdk`, extracted from your own head unit with `kit/tools/extract_sdk.js`.
 - `node kit/tools/emu.js sys_monitor` runs the app in the browser emulator, with sample data on a computer without Linux `/proc`.

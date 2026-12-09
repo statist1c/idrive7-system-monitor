@@ -3,16 +3,30 @@ const fs = require('fs');
 const net = require('net');
 const path = require('path');
 
+const SERVICE_SOCKET = '/run/system-monitor-maintenance/control.sock';
+const LEGACY_SOCKET = '/dev/shm/mgu-updater/updater.sock';
+
 function request(dataDir, action, options) {
+    return connect(SERVICE_SOCKET, action, options).catch(error => {
+        if (error.code === 'ENOENT' || error.code === 'ECONNREFUSED')
+            return legacyRequest(dataDir, action, options);
+        throw error;
+    });
+}
+
+function legacyRequest(dataDir, action, options) {
+    let secret;
+    try { secret = fs.readFileSync(path.join(dataDir, 'maintenance-secret'), 'utf8').trim(); }
+    catch (error) { return Promise.reject(new Error('Install the System Monitor Maintenance Tool')); }
+    if (!/^[a-f0-9]{64}$/.test(secret)) return Promise.reject(new Error('Maintenance access unavailable'));
+    return connect(LEGACY_SOCKET, action, Object.assign({}, options, {secret}));
+}
+
+function connect(socketPath, action, options) {
+    if (socketPath !== SERVICE_SOCKET && socketPath !== LEGACY_SOCKET)
+        return Promise.reject(new Error('Invalid Maintenance socket'));
     return new Promise((resolve, reject) => {
-        let secret;
-        try { secret = fs.readFileSync(path.join(dataDir, 'maintenance-secret'), 'utf8').trim(); }
-        catch (e) {
-            reject(new Error(e.code === 'ENOENT' ? 'Maintenance setup required' : 'Cannot read maintenance access'));
-            return;
-        }
-        if (!/^[a-f0-9]{64}$/.test(secret)) { reject(new Error('Maintenance access unavailable')); return; }
-        const socket = net.connect('/dev/shm/mgu-updater/updater.sock');
+        const socket = net.connect(socketPath);
         let buffer = '', done = false;
         const end = (error, value) => {
             if (done) return;
@@ -21,7 +35,7 @@ function request(dataDir, action, options) {
         };
         socket.setEncoding('utf8');
         socket.setTimeout(125000);
-        socket.on('connect', () => socket.write(JSON.stringify(Object.assign({}, options, { op: 'maintenance', action, secret })) + '\n'));
+        socket.on('connect', () => socket.write(JSON.stringify(Object.assign({}, options, { op: 'maintenance', action })) + '\n'));
         socket.on('data', data => {
             buffer += data;
             if (buffer.length > 1048576) return end(new Error('Maintenance response too large'));
@@ -40,8 +54,7 @@ function request(dataDir, action, options) {
                 } catch (e) { return end(new Error('Invalid maintenance response')); }
             }
         });
-        socket.on('error', error => end(new Error(error.code === 'EACCES' || error.code === 'EPERM' ?
-            'Updater access denied' : 'Maintenance updater unreachable')));
+        socket.on('error', error => end(error));
         socket.on('timeout', () => end(new Error('Maintenance request timed out')));
         socket.on('close', () => end(new Error('Maintenance connection closed')));
     });
@@ -52,6 +65,8 @@ function canOfferStop(row, sample) {
     return !!(!sample && p && p.store && p.kind === 'app' && !p.self && p.pid > 1 && Number.isInteger(p.start));
 }
 
+const rowHeight = 38;
+
 function tab(dataDir, sample, redraw) {
     const preview = {
         uids: { free: 12, orphaned: 2 }, snapshots: [{ name: 'Maintenance backup', files: 24 }],
@@ -59,20 +74,42 @@ function tab(dataDir, sample, redraw) {
             { uid: 12241, id: 'example_native', version: '2.0.0', installedVersion: '2.0.0',
                 reason: 'Sample native app with a matching registered version' }] }
     };
-    let report = sample ? preview : {}, pending = false, error = '', page = 'backups', chosen = null, prompt = null, scroll = 0;
+    let report = sample ? preview : {}, pending = false, error = '', page = 'orphans', chosen = null, prompt = null, scroll = 0;
+    let parent = null, scannedAt = null, reviewed = null;
     function send(action, fields) {
         if (sample) { redraw(); return Promise.resolve(); }
         if (pending) return Promise.resolve();
         pending = true; error = ''; redraw();
-        return request(dataDir, action, fields).then(result => { report = Object.assign({}, report, result); })
+        return request(dataDir, action, fields).then(result => {
+            if (action === 'orphan-scan' && (!result.orphans || result.orphans.available !== true))
+                throw new Error('Orphan scan unavailable');
+            if (action === 'orphan-scan') scannedAt = new Date();
+            if (action === 'orphan-review') {
+                reviewed = result.orphans && result.orphans.rows[0];
+                delete result.orphans;
+            }
+            report = Object.assign({}, report, result);
+        })
             .catch(err => { error = err.message; }).then(() => { pending = false; redraw(); });
     }
     function open(next, item) {
+        if (pending) return Promise.resolve();
+        parent = next === 'orphan' || next === 'backup' ? {page, scroll} : null;
+        reviewed = null;
         page = next; chosen = item || null; scroll = 0; prompt = null;
         if (next === 'orphans') return send('orphan-scan');
         if (next === 'orphan') return send('orphan-review', { uid: item.uid });
         if (next === 'backup') return send('preview', { name: item.name });
         return send('status');
+    }
+    function back() {
+        if (!parent || pending) return;
+        page = parent.page;
+        scroll = parent.scroll;
+        parent = null;
+        chosen = null;
+        error = '';
+        redraw();
     }
     function confirm(title, action, fields) {
         prompt = { title, action, fields };
@@ -83,6 +120,11 @@ function tab(dataDir, sample, redraw) {
             page === 'backup' ? 'Backup contents' : 'Backups';
         G.panel(cv, t, 24, 44, 408, 454, 'MAINTENANCE');
         G.panel(cv, t, 450, 44, 1126, 454, title);
+        if (parent) {
+            const style = {font:'bold'};
+            G.button(cv, t, 480 + cv.textWidth(title, 26, style) + 28, 57, 0, 40,
+                'Back', back, {key:'maintenance-back', busy:pending});
+        }
         const u = report.uids;
         cv.text(u ? String(u.free) : '--', 48, 146, 53, t.cold, { font: 'bold' });
         cv.text('FREE APP UIDS', 50, 180, 20, t.dim, { font: 'bold' });
@@ -91,12 +133,13 @@ function tab(dataDir, sample, redraw) {
             { key: 'maintenance-' + key, busy: pending });
         button(48, 251, 360, 'Scan orphaned UIDs', () => open('orphans'), 'scan');
         button(48, 306, 360, 'Backups', () => open('backups'), 'backups');
-        button(48, 361, 360, 'Create backup', sample || !u || error ? null :
+        button(48, 361, 360, 'Create backup', sample || !u || error || (report.capabilities && !report.capabilities.snapshot) ? null :
             () => confirm('Back up app inventory and staged packages?', 'snapshot', { confirm: true }), 'create');
         const queued = report.orphans && report.orphans.queue;
         const message = error || (sample ? 'Sample data only' : pending ? 'Working…' :
             queued ? 'UID ' + queued.uid + ' queued for startup' :
-                report.restore ? 'Package staged for startup' : report.created ? 'Backup created' : '');
+                report.restore ? 'Package staged for startup' : report.created ? 'Backup created' :
+                    page === 'orphans' && scannedAt ? 'Last scan ' + scannedAt.toLocaleTimeString() : '');
         cv.text(fit(cv, message, 354, 20, { literal: true }), 49, 454, 20, error ? t.warn : t.dim, { literal: true });
         if (prompt) {
             cv.text(fit(cv, prompt.title, 1044, 29), 483, 166, 29, t.text, { font: 'bold' });
@@ -130,7 +173,7 @@ function tab(dataDir, sample, redraw) {
                     });
                 });
         } else if (page === 'orphan') {
-            const row = (scans.rows || []).find(item => item.uid === chosen.uid);
+            const row = reviewed || chosen;
             if (row) {
                 entries.push([row.id || 'Unknown app', [row.version, row.installedVersion && 'Registered ' + row.installedVersion, row.reason].filter(Boolean).join(' · '), null]);
                 const queue = mode => confirm((mode === 'reclaim' ? 'Archive and reclaim' : 'Archive only') + ' UID ' + row.uid + ' at startup?',
@@ -138,7 +181,6 @@ function tab(dataDir, sample, redraw) {
                 if (!error && row.canArchive) entries.push(['Archive only', 'Keep the original home', !scans.queue ? () => queue('archive') : null]);
                 if (!error && row.canReclaim) entries.push(['Archive and reclaim', 'Verify ownership and archive before removing the home', !scans.queue ? () => queue('reclaim') : null]);
             }
-            entries.push(['Leave unchanged', '', () => open('orphans')]);
         } else if (page === 'backup') {
             const verified = report.verification && chosen.name === report.verification.name ? report.verification : null;
             entries.push(['Verify backup', verified ? (verified.ok ? 'Checksum verification passed' : 'Checksum verification failed') : '',
@@ -147,7 +189,6 @@ function tab(dataDir, sample, redraw) {
             preview.forEach(pkg => entries.push([pkg.id + '  ' + pkg.version, pkg.blocked || 'Stage for the next start',
                 pkg.blocked || error ? null : () => confirm('Restore ' + pkg.id + ' ' + pkg.version + '?', 'restore',
                     { name: chosen.name, file: pkg.file, confirm: true })]));
-            entries.push(['Back to backups', '', () => open('backups')]);
         } else entries = (report.snapshots || []).map(row => [row.name, row.files + ' backup entries', () => open('backup', row)]);
         if (!entries.length) {
             const empty = error === 'Maintenance setup required' ? 'Install a compatible maintenance updater and open this tab again.' :
@@ -157,24 +198,27 @@ function tab(dataDir, sample, redraw) {
                             page === 'backups' && report.snapshots ? 'No backups listed' : 'Maintenance results unavailable';
             cv.text(fit(cv, empty, 1044, 25), 483, 144, 25, t.dim);
         }
-        const visible = 6;
+        const step = page === 'orphans' ? rowHeight : 61;
+        const visible = Math.floor(390 / step);
         scroll = Math.min(scroll, Math.max(0, entries.length - visible));
         cv.scroll = entries.length > visible;
         entries.slice(scroll, scroll + visible).forEach((entry, index) => {
-            const y = 100 + index * 61;
-            cv.roundRect(480, y, 1060, 53, 10, index % 2 ? t.panelBottom : t.panelTop);
-            cv.text(fit(cv, entry[0], 980, 24, { literal: true, font: 'bold' }), 497, y + (entry[3] && !entry[1] ? 35 : 23), 24, entry[3] ? t.cold : t.text, { font: 'bold', literal: true });
-            if (entry[1]) cv.text(fit(cv, entry[1], 1000, 18, { literal: true }), 497, y + 44, 18, t.dim, { literal: true });
-            if (entry[2] && !pending) cv.target(480, y, 1060, 53, entry[2], 'maintenance-row-' + (scroll + index));
+            const y = 100 + index * step;
+            const compact = page === 'orphans';
+            const height = step - (compact ? 3 : 8);
+            cv.roundRect(480, y, 1060, height, 10, index % 2 ? t.panelBottom : t.panelTop);
+            cv.text(fit(cv, entry[0], 980, 24, { literal: true, font: 'bold' }), 497, y + (compact ? entry[1] ? 15 : 24 : 23), 24, entry[3] ? t.cold : t.text, { font: 'bold', literal: true });
+            if (entry[1]) cv.text(fit(cv, entry[1], 1000, 18, { literal: true }), 497, y + (compact ? 31 : 44), 18, t.dim, { literal: true });
+            if (entry[2] && !pending) cv.target(480, y, 1060, height, entry[2], 'maintenance-row-' + (scroll + index));
         });
         if (entries.length > visible) {
-            const height = (visible - 1) * 61 + 53;
+            const height = visible * step - 3;
             const thumb = Math.max(40, height * visible / entries.length);
             cv.roundRect(1559, 100 + (height - thumb) * scroll / (entries.length - visible),
                 6, thumb, 3, withAlpha(t.text, 0.3));
         }
     }
-    return { draw, open, scroll: amount => { scroll = Math.max(0, scroll + amount); redraw(); } };
+    return { draw, open, scrollStep: () => page === 'orphans' ? rowHeight : 61, scroll: amount => { scroll = Math.max(0, scroll + amount); redraw(); } };
 }
 
 module.exports = { tab, request, canOfferStop };

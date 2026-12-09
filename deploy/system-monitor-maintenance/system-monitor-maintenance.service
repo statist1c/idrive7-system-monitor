@@ -1,0 +1,13 @@
+[Unit]
+Description=System Monitor Maintenance
+After=local-fs.target
+RequiresMountsFor=/var/opt
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/node /var/opt/system-monitor-maintenance/current/service.js
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

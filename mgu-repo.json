@@ -1,11 +1,12 @@
 {
   "schema": 1,
+  "components": [{ "id": "system-monitor-maintenance", "kind": "tool", "path": "deploy/system-monitor-maintenance" }],
   "apps": {
     "path": "apps/*",
     "manifest": "app.json",
     "icon": "icon.png",
     "mguHmi": ["ID7"],
-    "requires": { "idrive7-renderd": "2.1.7", "mgu-inputgate": "1.0.0" },
+    "requires": { "idrive7-renderd": "2.1.7", "mgu-inputgate": "1.0.0", "system-monitor-maintenance": "0.1.0" },
     "build": {
       "python": "kit/tools/build.py",
       "args": ["{id}"],

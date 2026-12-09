@@ -1,0 +1,226 @@
+'use strict';
+
+const fs = require('fs');
+const net = require('net');
+const path = require('path');
+const cp = require('child_process');
+
+const homes = '/var/opt/public/oap';
+const registry = homes + '/oap_12201/data/apps';
+const updater = '/var/opt/mgu-updater';
+const deploy = '/var/opt/mgu-deploy';
+const backups = deploy + '/backups';
+const runtime = '/run/system-monitor-maintenance';
+const socket = runtime + '/control.sock';
+const repo = 'statist1c/idrive7-system-monitor';
+const validName = /^[a-zA-Z0-9_-]{1,80}$/;
+const protectedApps = /^(sys_monitor\d*|robertn_store\d*|oap-mainapp|store)$/;
+
+function json(file) {
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
+}
+
+function optional(file) {
+    try { return json(file); }
+    catch (error) { if (error.code === 'ENOENT') return null; throw error; }
+}
+
+function home(uid) { return path.join(homes,'oap_' + uid); }
+
+function monitorUID() {
+    const sources = json(updater+'/sources.json').sources;
+    const aliases = optional(updater+'/state/aliases.json') || {};
+    const origins = json(updater+'/state/origins.json');
+    const source = sources.find(item => item.type === 'github' && item.repo === repo);
+    if (!source) return 0;
+    const id = aliases[source.id + ':sys_monitor'] || 'sys_monitor';
+    if (!/^sys_monitor(?:[2-9]|[1-9]\d+)?$/.test(id) || !origins[id] || origins[id].source !== source.id) return 0;
+    const entry = optional(path.join(registry,id+'.json'));
+    const uid = entry && entry.userId;
+    if (!Number.isInteger(uid) || uid < 12203 || uid > 65535) return 0;
+    const pkg = optional(path.join(home(uid),'source/package.json'));
+    return pkg && pkg.name === id ? uid : 0;
+}
+
+function inventory(uidFilter) {
+    const range = json('/usr/lib/oap-mainapp/config/base.json').usableUidsAndGids;
+    const min = Number(range.min), max = Number(range.max);
+    if (!Number.isInteger(min) || !Number.isInteger(max) || min < 1 || max > 65535 || max < min || max-min > 4096)
+        throw new Error('App UID range unavailable');
+    const apps = new Map(), assigned = new Set();
+    fs.readdirSync(registry).filter(name => name.endsWith('.json')).forEach(name => {
+        const entry = json(path.join(registry,name));
+        if (!Number.isInteger(entry.userId)) throw new Error('App registry changed during scan');
+        apps.set(name.slice(0,-5),entry.userId);
+        assigned.add(entry.userId);
+    });
+    const quota = cp.execFileSync('/usr/sbin/repquota',['/var/opt'],{encoding:'utf8',timeout:5000,maxBuffer:1024*1024});
+    if (!/Block limits|File limits/i.test(quota)) throw new Error('Quota inventory unavailable');
+    const held = new Set(quota.split(/\s+/).filter(item => /^#\d+$/.test(item)).map(item => Number(item.slice(1))));
+    let free = 0, orphaned = 0;
+    const rows = [];
+    for (let uid=min; uid<=max; uid++) {
+        if (assigned.has(uid)) continue;
+        if (!held.has(uid)) { free++; continue; }
+        orphaned++;
+        if (uidFilter && uidFilter !== uid) continue;
+        let pkg;
+        try { pkg = optional(path.join(home(uid),'source/package.json')); } catch (error) { pkg = null; }
+        const id = pkg && typeof pkg.name === 'string' ? pkg.name : null;
+        rows.push({uid,id,version:pkg && pkg.version,canArchive:false,canReclaim:false,
+            reason:apps.has(id) ? 'Registered copy uses UID '+apps.get(id) :
+                pkg ? 'No registered copy' : 'No readable app package'});
+    }
+    return {uids:{min,max,free,orphaned},orphans:{available:true,rows},capabilities:{snapshot:false}};
+}
+
+function backupManifest(name) {
+    if (typeof name !== 'string' || !validName.test(name)) throw new Error('Invalid backup name');
+    const dir = path.join(backups,name);
+    if (fs.realpathSync(dir) !== dir) throw new Error('Invalid backup directory');
+    const manifest = json(path.join(dir,'manifest.json'));
+    if (!Array.isArray(manifest.entries)) throw new Error('Backup manifest unavailable');
+    return {dir,entries:manifest.entries};
+}
+
+function verify(name) {
+    const manifest = backupManifest(name);
+    let checked = 0, bad = 0;
+    for (const entry of manifest.entries) {
+        if (!entry || entry.kind !== 'file') continue;
+        checked++;
+        if (!/^files\/\d+$/.test(entry.stored || '')) { bad++; continue; }
+        const file = path.join(manifest.dir,entry.stored);
+        try {
+            if (fs.realpathSync(file) !== file || !fs.lstatSync(file).isFile() ||
+                cp.execFileSync('/usr/bin/sha256sum',[file],{encoding:'utf8',timeout:5000}).split(/\s/)[0] !== entry.sha256) bad++;
+        } catch (error) { bad++; }
+    }
+    return {name,checked,bad,ok:checked > 0 && bad === 0};
+}
+
+function readProcess(pid) {
+    const dir = '/proc/'+pid;
+    const stat = fs.readFileSync(dir+'/stat','utf8');
+    const uid = /^Uid:\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)/m.exec(fs.readFileSync(dir+'/status','utf8'));
+    if (!uid || uid.slice(2).some(value => value !== uid[1])) throw new Error('Process credentials changed');
+    return {uid:Number(uid[1]),start:Number(stat.slice(stat.lastIndexOf(')')+2).split(' ')[19])};
+}
+
+async function stop(request, caller) {
+    const {pid,start,confirm} = request;
+    if (confirm !== true || !Number.isSafeInteger(pid) || pid <= 1 || !Number.isSafeInteger(start) || start <= 0)
+        throw new Error('Invalid stop request');
+    const target = readProcess(pid);
+    if (target.start !== start || target.uid < 12203 || target.uid > 65535 || target.uid === caller)
+        throw new Error('Process identity changed or is protected');
+    const apps = json(deploy+'/state.json').apps;
+    const matches = Object.keys(apps).filter(id => Number(apps[id].uid) === target.uid);
+    const id = matches[0];
+    if (matches.length !== 1 || !validName.test(id) || protectedApps.test(id) ||
+        json(path.join(registry,id+'.json')).userId !== target.uid)
+        throw new Error('Only registered Store apps can be stopped');
+    const registrations = fs.readdirSync(registry).filter(name => name.endsWith('.json')).filter(name =>
+        json(path.join(registry,name)).userId === target.uid);
+    if (registrations.length !== 1 || registrations[0] !== id+'.json')
+        throw new Error('Process UID is shared or no longer registered');
+    const pkg = json(path.join(home(target.uid),'source/package.json'));
+    if (pkg.name !== id || pkg.mguLocalOnly !== true) throw new Error('BMW and system apps are protected');
+    const current = readProcess(pid);
+    if (current.uid !== target.uid || current.start !== start) throw new Error('Process identity changed');
+    // Signal from the target app UID so a recycled PID under another UID cannot be signaled.
+    const helper = 'const fs=require("fs");const p=Number(process.argv[1]);const s=fs.readFileSync("/proc/"+p+"/stat","utf8");if(Number(s.slice(s.lastIndexOf(")")+2).split(" ")[19])!==Number(process.argv[2]))process.exit(1);process.kill(p,"SIGTERM");';
+    cp.execFileSync(process.execPath,['-e',helper,String(pid),String(start)],
+        {uid:target.uid,gid:target.uid,timeout:2000,stdio:'ignore'});
+    for (let check=0; check<10; check++) {
+        await new Promise(resolve => setTimeout(resolve,200));
+        try { if (readProcess(pid).start !== start) return {exited:true}; }
+        catch (error) { if (error.code === 'ENOENT' || error.code === 'ESRCH') return {exited:true}; }
+    }
+    return {exited:false};
+}
+
+async function handle(request, uid) {
+    switch (request.action) {
+    case 'status':
+        return Object.assign(inventory(),{snapshots:(fs.existsSync(backups) ? fs.readdirSync(backups) : []).filter(name => validName.test(name))
+            .sort().reverse().slice(0,16).map(name => {
+                try { return {name,files:backupManifest(name).entries.length}; }
+                catch (error) { return null; }
+            }).filter(Boolean)});
+    case 'orphan-scan': return inventory();
+    case 'orphan-review':
+        if (!Number.isSafeInteger(request.uid) || request.uid < 1) throw new Error('Invalid UID');
+        return inventory(request.uid);
+    case 'preview': {
+        const manifest = backupManifest(request.name);
+        return {preview:{name:request.name,packages:manifest.entries.map(entry => {
+            const file = entry && typeof entry.path === 'string' && path.basename(entry.path);
+            const match = file && /^([a-zA-Z0-9_-]+)@(\d+\.\d+\.\d+[a-zA-Z0-9.-]*)\.tgz$/.exec(file);
+            return match ? {id:match[1],version:match[2],blocked:'Use MGU Store to restore packages'} : null;
+        }).filter(Boolean)}};
+    }
+    case 'verify': return {verification:verify(request.name)};
+    case 'process-stop': return stop(request,uid);
+    default: throw new Error('Maintenance action unavailable');
+    }
+}
+
+function serve() {
+    process.umask(0o077);
+    if (!fs.existsSync(runtime)) fs.mkdirSync(runtime,0o755);
+    const directory = fs.lstatSync(runtime);
+    if (!directory.isDirectory() || directory.uid !== 0 || (directory.mode & 0o022))
+        throw new Error('Unsafe Maintenance runtime directory');
+    try {
+        const stale = fs.lstatSync(socket);
+        if (!stale.isSocket() || stale.uid !== 0) throw new Error('Unsafe Maintenance socket');
+        fs.unlinkSync(socket);
+    } catch (error) { if (error.code !== 'ENOENT') throw error; }
+    let allowed = 0, generation = 0, busy = false;
+    function refresh() {
+        let uid = 0;
+        try { uid = monitorUID(); } catch (error) { /* Deny access while installation state is unavailable. */ }
+        if (uid === allowed) return;
+        fs.chmodSync(socket,0o600);
+        fs.chownSync(socket,0,uid);
+        allowed = uid;
+        generation++;
+        if (uid) fs.chmodSync(socket,0o660);
+    }
+    net.createServer(client => {
+        const accepted = generation;
+        let input = '', handled = false;
+        client.setEncoding('utf8');
+        client.setTimeout(3000, () => { if (!handled) client.destroy(); });
+        client.on('error', () => {});
+        client.on('data', async chunk => {
+            if (handled) return;
+            input += chunk;
+            if (input.length > 4096) { client.destroy(); return; }
+            const end = input.indexOf('\n');
+            if (end < 0) return;
+            handled = true;
+            const respond = value => client.end(JSON.stringify(value)+'\n');
+            let request;
+            try {
+                request = JSON.parse(input.slice(0,end));
+                refresh();
+                if (!allowed || accepted !== generation) throw new Error('Maintenance access unavailable');
+                if (busy) throw new Error('Maintenance is busy');
+                busy = true;
+                try { respond({type:'maintenance',action:request.action,report:await handle(request,allowed)}); }
+                finally { busy = false; }
+            } catch (error) {
+                respond({type:'error',op:'maintenance',error:error.code ? 'Maintenance ' + error.code : error.message});
+            }
+        });
+    }).listen(socket,() => {
+        fs.chmodSync(runtime,0o755);
+        refresh();
+        setInterval(refresh,2000);
+    });
+}
+
+if (require.main === module) serve();
+module.exports = {readProcess};

@@ -51,9 +51,9 @@ const KB = 1024, MB = 1024 * KB;
     assert.deepStrictEqual(files.sort(), ['main.js', 'maintenance.js', 'procs.js', 'sample.js'], 'a new file: add it here, and check it');
     const withoutFixedTransport = f => f === 'maintenance.js' ? code(f)
         .replace("require('net')", '')
-        .replace("net.connect('/dev/shm/mgu-updater/updater.sock')", '') : code(f);
+        .replace("net.connect(socketPath)", '') : code(f);
     files.forEach((f) => FORBIDDEN.forEach((x) => assert(!x[0].test(withoutFixedTransport(f)), f + ' ' + x[1] + ': ' + x[0])));
-    assert(!/net\s*\./.test(withoutFixedTransport('maintenance.js')), 'maintenance uses only the fixed updater socket');
+    assert(!/net\s*\./.test(withoutFixedTransport('maintenance.js')), 'maintenance uses only the fixed-socket connector');
     // the only modules it loads: the kit, its own, and fs / os / path to read with
     files.forEach((f) => (withoutFixedTransport(f).match(/require\(\s*['"][^'"]+['"]\s*\)/g) || []).forEach((r) => {
         assert(allowedRequire.test(r), f + ' loads ' + r);

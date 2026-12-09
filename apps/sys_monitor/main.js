@@ -199,7 +199,8 @@ mgu.run({
             current.stopBusy = true;
             redraw();
             return maintenance.request(dataDir, 'process-stop', { pid: p.pid, start: p.start, confirm: true })
-                .then(() => { current.stopNote = 'Stop requested'; }, error => { current.stopNote = error.message; })
+                .then(result => { current.stopNote = result.exited ? 'Process stopped' : 'Stop requested'; },
+                    error => { current.stopNote = error.message; })
                 .then(() => { current.stopBusy = false; redraw(); });
         }
         /** The head unit lets an app see only its own processes: say so where the list would be. */
@@ -388,8 +389,9 @@ mgu.run({
             const inDetail = !!detail;
             if (!inDetail && page === PG_MAINTENANCE) {
                 scrollAcc += dy;
-                const steps = scrollAcc > 0 ? Math.floor(scrollAcc / 61) : Math.ceil(scrollAcc / 61);
-                if (steps) { scrollAcc -= steps * 61; maintenanceTab.scroll(steps); }
+                const rowHeight = maintenanceTab.scrollStep();
+                const steps = scrollAcc > 0 ? Math.floor(scrollAcc / rowHeight) : Math.ceil(scrollAcc / rowHeight);
+                if (steps) { scrollAcc -= steps * rowHeight; maintenanceTab.scroll(steps); }
                 return true;
             }
             if (!inDetail && page !== PG_PROCS) return false;
@@ -601,7 +603,7 @@ mgu.run({
 
         function selectPage(i) {
             page = i; detail = null; scrollAcc = 0;
-            if (page === PG_MAINTENANCE) maintenanceTab.open('backups');
+            if (page === PG_MAINTENANCE) maintenanceTab.open('orphans');
             return render();
         }
         ui.onClick('BTN_PAGE', () => selectPage((page + 1) % PAGES.length));
