@@ -591,7 +591,7 @@ mgu.run({
             else if (detail) drawDetail(cv, t);
             else if (page === PG_OVERVIEW) drawOverview(cv, t);
             else if (page === PG_CPU) drawProcessor(cv, t);
-            else if (page === PG_MAINTENANCE) maintenanceTab.draw(cv, t, G, fitText);
+            else if (page === PG_MAINTENANCE) maintenanceTab.draw(cv, t, G, fitText, withAlpha);
             else drawProcesses(cv, t);
             G.frame(cv, t, PAGES, page);   // no status chips: the pages show memory themselves
             await ui.image('MAIN_GFX', cv);

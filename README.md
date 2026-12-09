@@ -4,7 +4,7 @@ An activity monitor for BMW iDrive 7 head units (MGU): what uses the head unit's
 
 | App | Version | Internet | Reads from the car |
 | :--- | :---: | :---: | :--- |
-| [System Monitor](#system-monitor) | 1.1.1 | No | Head-unit processes and app inventory |
+| [System Monitor](#system-monitor) | 1.1.2 | No | Head-unit processes and app inventory |
 
 ## Install
 

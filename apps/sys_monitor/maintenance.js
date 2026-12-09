@@ -78,7 +78,7 @@ function tab(dataDir, sample, redraw) {
         prompt = { title, action, fields };
         redraw();
     }
-    function draw(cv, t, G, fit) {
+    function draw(cv, t, G, fit, withAlpha) {
         const title = page === 'orphans' ? 'Orphaned UIDs' : page === 'orphan' ? 'UID ' + chosen.uid :
             page === 'backup' ? 'Backup contents' : 'Backups';
         G.panel(cv, t, 24, 44, 408, 454, 'MAINTENANCE');
@@ -114,9 +114,19 @@ function tab(dataDir, sample, redraw) {
                 send('orphan-cancel', { uid: scans.queue.uid, token: scans.queue.token })]);
             if (scans.result) entries.push(['Last action · UID ' + scans.result.uid + ' · ' + scans.result.state,
                 scans.result.error || scans.result.archive || '', null]);
-            entries = entries.concat((error ? [] : scans.rows || []).map(row => [
-                (row.id || 'Unknown app') + ' · UID ' + row.uid, row.reason, () => open('orphan', row)
-            ]));
+            const groups = new Map();
+            (error ? [] : scans.rows || []).forEach(row => {
+                const name = row.id || 'Unknown app';
+                if (!groups.has(name)) groups.set(name, []);
+                groups.get(name).push(row);
+            });
+            Array.from(groups).sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]))
+                .forEach(([name, rows]) => {
+                    entries.push([name + ' (' + rows.length + ')', '', null, true]);
+                    rows.sort((a, b) => a.uid - b.uid).forEach(row => {
+                        entries.push(['UID ' + row.uid, row.reason, () => open('orphan', row)]);
+                    });
+                });
         } else if (page === 'orphan') {
             const row = (scans.rows || []).find(item => item.uid === chosen.uid);
             if (row) {
@@ -151,10 +161,16 @@ function tab(dataDir, sample, redraw) {
         entries.slice(scroll, scroll + visible).forEach((entry, index) => {
             const y = 100 + index * 61;
             cv.roundRect(480, y, 1060, 53, 10, index % 2 ? t.panelBottom : t.panelTop);
-            cv.text(fit(cv, entry[0], 980, 24, { literal: true, font: 'bold' }), 497, y + 23, 24, t.text, { font: 'bold', literal: true });
+            cv.text(fit(cv, entry[0], 980, 24, { literal: true, font: 'bold' }), 497, y + (entry[3] ? 35 : 23), 24, entry[3] ? t.cold : t.text, { font: 'bold', literal: true });
             if (entry[1]) cv.text(fit(cv, entry[1], 1000, 18, { literal: true }), 497, y + 44, 18, t.dim, { literal: true });
             if (entry[2] && !pending) cv.target(480, y, 1060, 53, entry[2], 'maintenance-row-' + (scroll + index));
         });
+        if (entries.length > visible) {
+            const height = (visible - 1) * 61 + 53;
+            const thumb = Math.max(40, height * visible / entries.length);
+            cv.roundRect(1559, 100 + (height - thumb) * scroll / (entries.length - visible),
+                6, thumb, 3, withAlpha(t.text, 0.3));
+        }
     }
     return { draw, open, scroll: amount => { scroll = Math.max(0, scroll + amount); redraw(); } };
 }
