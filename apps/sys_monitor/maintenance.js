@@ -89,8 +89,8 @@ function tab(dataDir, sample, redraw) {
         cv.text(u ? u.orphaned + ' held without an app' : 'UID inventory unavailable', 48, 218, 23, t.text);
         const button = (x, y, w, label, run, key) => G.button(cv, t, x, y, w, 45, label, run,
             { key: 'maintenance-' + key, busy: pending });
-        button(48, 251, 360, 'Backups', () => open('backups'), 'backups');
-        button(48, 306, 360, 'Scan orphaned UIDs', () => open('orphans'), 'scan');
+        button(48, 251, 360, 'Scan orphaned UIDs', () => open('orphans'), 'scan');
+        button(48, 306, 360, 'Backups', () => open('backups'), 'backups');
         button(48, 361, 360, 'Create backup', sample || !u || error ? null :
             () => confirm('Back up app inventory and staged packages?', 'snapshot', { confirm: true }), 'create');
         const queued = report.orphans && report.orphans.queue;
@@ -122,9 +122,11 @@ function tab(dataDir, sample, redraw) {
             });
             Array.from(groups).sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]))
                 .forEach(([name, rows]) => {
-                    entries.push([name + ' (' + rows.length + ')', '', null, true]);
+                    const registered = Array.from(new Set(rows.map(row => row.reason)
+                        .filter(reason => /^Registered copy uses UID \d+$/.test(reason || ''))));
+                    entries.push([name + ' (' + rows.length + ')', registered.join(' · '), null, true]);
                     rows.sort((a, b) => a.uid - b.uid).forEach(row => {
-                        entries.push(['UID ' + row.uid, row.reason, () => open('orphan', row)]);
+                        entries.push(['UID ' + row.uid, '', () => open('orphan', row)]);
                     });
                 });
         } else if (page === 'orphan') {
@@ -161,7 +163,7 @@ function tab(dataDir, sample, redraw) {
         entries.slice(scroll, scroll + visible).forEach((entry, index) => {
             const y = 100 + index * 61;
             cv.roundRect(480, y, 1060, 53, 10, index % 2 ? t.panelBottom : t.panelTop);
-            cv.text(fit(cv, entry[0], 980, 24, { literal: true, font: 'bold' }), 497, y + (entry[3] ? 35 : 23), 24, entry[3] ? t.cold : t.text, { font: 'bold', literal: true });
+            cv.text(fit(cv, entry[0], 980, 24, { literal: true, font: 'bold' }), 497, y + (entry[3] && !entry[1] ? 35 : 23), 24, entry[3] ? t.cold : t.text, { font: 'bold', literal: true });
             if (entry[1]) cv.text(fit(cv, entry[1], 1000, 18, { literal: true }), 497, y + 44, 18, t.dim, { literal: true });
             if (entry[2] && !pending) cv.target(480, y, 1060, 53, entry[2], 'maintenance-row-' + (scroll + index));
         });

@@ -4,7 +4,7 @@ An activity monitor for BMW iDrive 7 head units (MGU): what uses the head unit's
 
 | App | Version | Internet | Reads from the car |
 | :--- | :---: | :---: | :--- |
-| [System Monitor](#system-monitor) | 1.1.2 | No | Head-unit processes and app inventory |
+| [System Monitor](#system-monitor) | 1.1.3 | No | Head-unit processes and app inventory |
 
 ## Install
 
@@ -28,7 +28,7 @@ Shows what uses the head unit's memory and processor, like a computer's activity
 Open **Maintenance** between **Processes** and **Settings**.
 
 - **Backups** creates an inventory backup of app registry metadata, UID records and staged packages. Open a backup to verify it or preview which packages can be restored. MainApp installs a staged package for a missing app and assigns its UID at the next start.
-- **Scan orphaned UIDs** shows the UID, orphan and registered versions where known, and why an action is available. Choose **Leave unchanged**, **Archive only**, or **Archive and reclaim**. A BMW duplicate can be reclaimed only when its registered counterpart has the same version and identical source files and the orphan has no files outside its source directory.
+- **Scan orphaned UIDs** is the first Maintenance button, followed by **Backups** and **Create backup**. The scan groups apps by orphan count, largest first. The blue group header shows the registered copy’s UID when known. Select a UID row to see its details and available actions. Choose **Leave unchanged**, **Archive only**, or **Archive and reclaim**. A BMW duplicate can be reclaimed only when its registered counterpart has the same version and identical source files and the orphan has no files outside its source directory.
 - **Queued actions** run before MainApp starts. Reclaim verifies the archive and checks the UID and home again before removal. You can cancel a queued action from the scan page.
 
 The Maintenance tab and process stop use the [matching updater and deploy patch](deploy/maintenance-backend.patch). The original monitoring pages are available without that backend.
