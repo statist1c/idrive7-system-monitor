@@ -92,6 +92,7 @@ function tab(dataDir, sample, redraw) {
             if (action === 'orphan-scan' && (!result.orphans || result.orphans.available !== true))
                 throw new Error('Orphan scan unavailable');
             if (action === 'orphan-scan') scannedAt = new Date();
+            if (action === 'cleaner-queue') result = {manualQueued:result.queuedUid};
             if (action === 'cleaner-status' || action === 'cleaner-automatic') result = {cleaner:result};
             if (action === 'orphan-review') {
                 reviewed = result.orphans && result.orphans.rows[0];
@@ -148,7 +149,8 @@ function tab(dataDir, sample, redraw) {
         button(48, 384, 360, 'Orphan UID Cleaner', () => open('cleaner'), 'cleaner');
         const queued = report.orphans && report.orphans.queue;
         const message = error || (sample ? 'Sample data only' : pending ? 'Working…' :
-            queued ? 'UID ' + queued.uid + ' queued for startup' :
+            report.manualQueued ? 'UID ' + report.manualQueued + ' queued. Restart required.' :
+                queued ? 'UID ' + queued.uid + ' queued for startup' :
                 report.restore ? 'Package staged for startup' : report.created ? 'Backup created' :
                     page === 'orphans' && scannedAt ? 'Last scan ' + scannedAt.toLocaleTimeString() : '');
         cv.text(fit(cv, message, 354, 20, { literal: true }), 49, 454, 20, error ? t.warn : t.dim, { literal: true });
@@ -179,8 +181,10 @@ function tab(dataDir, sample, redraw) {
                     const registered = Array.from(new Set(rows.map(row => row.reason)
                         .filter(reason => /^Registered copy uses UID \d+$/.test(reason || ''))));
                     entries.push([name + ' (' + rows.length + ')', registered.join(' · '), null, true]);
-                    rows.sort((a, b) => a.uid - b.uid).forEach(row => {
-                        entries.push(['UID ' + row.uid, '', () => open('orphan', row)]);
+                    rows.sort((a,b) => (b.modifiedAt || 0) - (a.modifiedAt || 0) || b.uid - a.uid).forEach(row => {
+                        const modified = Number.isFinite(row.modifiedAt)
+                            ? 'Last modified ' + new Date(row.modifiedAt).toLocaleString() : '';
+                        entries.push(['UID ' + row.uid, modified, () => open('orphan', row)]);
                     });
                 });
         } else if (page === 'orphan') {
@@ -189,6 +193,10 @@ function tab(dataDir, sample, redraw) {
                 entries.push([row.id || 'Unknown app', [row.version, row.installedVersion && 'Registered ' + row.installedVersion, row.reason].filter(Boolean).join(' · '), null]);
                 const queue = mode => confirm((mode === 'reclaim' ? 'Archive and reclaim' : 'Archive only') + ' UID ' + row.uid + ' at startup?',
                     'orphan-queue', { uid: row.uid, token: row.token, mode, confirm: true });
+                if (!error && row.canQueue) entries.push(['Manual recover (restart required)',
+                    'Verify backup and reclaim UID at next startup', report.manualQueued ? null : () =>
+                        confirm('Queue recovery for UID ' + row.uid + '? Restart required.',
+                            'cleaner-queue', {uid:row.uid,modifiedAt:row.modifiedAt,confirm:true})]);
                 if (!error && row.canArchive) entries.push(['Archive only', 'Keep the original home', !scans.queue ? () => queue('archive') : null]);
                 if (!error && row.canReclaim) entries.push(['Archive and reclaim', 'Verify ownership and archive before removing the home', !scans.queue ? () => queue('reclaim') : null]);
             }

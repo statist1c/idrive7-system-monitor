@@ -66,9 +66,32 @@ function inventory(uidFilter) {
         let pkg;
         try { pkg = optional(path.join(home(uid),'source/package.json')); } catch (error) { pkg = null; }
         const id = pkg && typeof pkg.name === 'string' ? pkg.name : null;
-        rows.push({uid,id,version:pkg && pkg.version,canArchive:false,canReclaim:false,
+        let modifiedAt = null;
+        try {
+            const stat = fs.lstatSync(home(uid));
+            if (stat.isDirectory()) modifiedAt = stat.mtime.getTime();
+        } catch (error) { if (error.code !== 'ENOENT') throw error; }
+        rows.push({uid,id,modifiedAt,version:pkg && pkg.version,canArchive:false,canReclaim:false,
             reason:apps.has(id) ? 'Registered copy uses UID '+apps.get(id) :
                 pkg ? 'No registered copy' : 'No readable app package'});
+    }
+    const newest = new Map();
+    for (const row of rows) {
+        if (!row.id || row.modifiedAt === null) continue;
+        const prior = newest.get(row.id);
+        if (!prior || row.modifiedAt > prior.modifiedAt ||
+            (row.modifiedAt === prior.modifiedAt && row.uid > prior.uid)) newest.set(row.id,row);
+    }
+    const component = optional('/var/opt/orphan-uid-cleaner/current/component.json');
+    const supportsQueue = component && /^0\.4\.(?:[89]|[1-9]\d+)$/.test(component.version);
+    if (supportsQueue && uidFilter) {
+        const full = inventory();
+        const match = full.orphans.rows.find(row => row.uid === uidFilter);
+        if (match && rows[0]) rows[0].canQueue = match.canQueue;
+    } else if (supportsQueue) {
+        rows.forEach(row => {
+            row.canQueue = row.modifiedAt !== null && apps.has(row.id) && newest.get(row.id) !== row;
+        });
     }
     return {uids:{min,max,free,orphaned},orphans:{available:true,rows},capabilities:{snapshot:false}};
 }
@@ -148,6 +171,51 @@ function cleanerControl(request) {
     if (!version || !(Number(version[1]) || Number(version[2]) > 4 ||
         (Number(version[2]) === 4 && Number(version[3]) >= 7)))
         return {installed:true, upgradeRequired:true};
+    const manual = path.join(cleanerDirectory,'manual-request.json');
+    if (request.action === 'cleaner-queue') {
+        if (Number(version[1]) === 0 && Number(version[2]) === 4 && Number(version[3]) < 8)
+            throw new Error('Update Orphan UID Cleaner to queue recovery');
+        if (request.confirm !== true || !Number.isSafeInteger(request.uid) ||
+            !Number.isSafeInteger(request.modifiedAt))
+            throw new Error('Confirm the selected orphan UID');
+        const result = inventory();
+        const row = result.orphans.rows.find(item => item.uid === request.uid);
+        if (!row || !validName.test(row.id || '') || row.modifiedAt !== request.modifiedAt)
+            throw new Error('Orphan home changed or no longer exists');
+        const entry = optional(path.join(registry,row.id+'.json'));
+        const activeUid = entry && entry.userId;
+        if (!Number.isSafeInteger(activeUid) || activeUid === row.uid)
+            throw new Error('No matching registered copy');
+        const directory = home(row.uid);
+        const stat = fs.lstatSync(directory);
+        const old = json(path.join(directory,'source/package.json'));
+        const current = json(path.join(home(activeUid),'source/package.json'));
+        if (!stat.isDirectory() || stat.mtime.getTime() !== row.modifiedAt || old.name !== row.id ||
+            current.name !== row.id || old.mguLocalOnly === true || current.mguLocalOnly === true)
+            throw new Error('Only matching BMW orphan homes can be queued');
+        const newer = result.orphans.rows.some(item => item.id === row.id &&
+            (item.modifiedAt > row.modifiedAt || (item.modifiedAt === row.modifiedAt && item.uid > row.uid)));
+        if (!newer) throw new Error('The newest orphaned home is retained');
+        try { fs.mkdirSync(cleanerDirectory,0o700); }
+        catch (error) { if (error.code !== 'EEXIST') throw error; }
+        const state = fs.lstatSync(cleanerDirectory);
+        if (!state.isDirectory() || state.uid !== 0 || (state.mode & 0o077))
+            throw new Error('Unsafe cleaner settings directory');
+        const temp = manual+'.'+process.pid+'.next';
+        const fd = fs.openSync(temp,'wx',0o600);
+        try {
+            fs.writeFileSync(fd,JSON.stringify({uid:row.uid,app:row.id,activeUid,mtime:row.modifiedAt,
+                inode:stat.ino,device:stat.dev}));
+            fs.fsyncSync(fd);
+            fs.linkSync(temp,manual);
+        } catch (error) {
+            if (error.code === 'EEXIST') throw new Error('A UID recovery is already queued');
+            throw error;
+        } finally { fs.closeSync(fd); fs.unlinkSync(temp); }
+        const dirfd = fs.openSync(cleanerDirectory,'r');
+        try { fs.fsyncSync(dirfd); } finally { fs.closeSync(dirfd); }
+        return {queuedUid:row.uid};
+    }
     if (request.action === 'cleaner-automatic') {
         if (request.confirm !== true || typeof request.enabled !== 'boolean')
             throw new Error('Confirm the automatic cleanup setting');
@@ -175,6 +243,7 @@ function cleanerControl(request) {
 
 async function handle(request, uid) {
     switch (request.action) {
+    case 'cleaner-queue':
     case 'cleaner-status':
     case 'cleaner-automatic': return cleanerControl(request);
     case 'status':
