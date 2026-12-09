@@ -4,7 +4,7 @@ An activity monitor for BMW iDrive 7 head units (MGU): what uses the head unit's
 
 | App | Version | Internet | Reads from the car |
 | :--- | :---: | :---: | :--- |
-| [System Monitor](#system-monitor) | 1.1.4 | No | Head-unit processes and app inventory |
+| [System Monitor](#system-monitor) | 1.1.5 | No | Head-unit processes and app inventory |
 
 ## Install
 
@@ -30,6 +30,8 @@ Shows what uses the head unit's memory and processor, like a computer's activity
 Open **Maintenance** between **Processes** and **Settings**. It starts with an orphaned UID scan, groups apps by count, and shows the last successful scan time. The Back button in a UID or backup detail returns to the previous scroll position.
 
 **System Monitor Maintenance Tool** runs as a separate local service. It uses the supported Store tool installation path and requires no patches to Updater or Deploy. It provides UID inventory, orphan review, and existing backup listing, preview and verification. **Kill process** requests a confirmed graceful stop for eligible Store-installed third-party apps.
+
+In **Maintenance**, open **Orphan UID Cleaner** from the left-side buttons. The view shows recent runs, verified releases and why candidates were skipped. Install or update [Orphan UID Cleaner](https://github.com/statist1c/Orphan-UID-Cleaner) separately from its Store source. With Cleaner 0.4.7 or later and Maintenance Tool 0.2.0, you can turn automatic cleanup on or off. It defaults to on. The setting controls new work at startup and allows an interrupted transaction to finish recovery.
 
 The standalone tool disables snapshot creation, package restore and UID reclaim. Where the standalone tool is absent, System Monitor can still connect to a compatible installation of the earlier updater-backed patch.
 

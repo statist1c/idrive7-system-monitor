@@ -11,8 +11,7 @@ const updater = '/var/opt/mgu-updater';
 const deploy = '/var/opt/mgu-deploy';
 const backups = deploy + '/backups';
 const runtime = '/run/system-monitor-maintenance';
-const socket = runtime + '/control.sock';
-const repo = 'statist1c/idrive7-system-monitor';
+const cleanerDirectory = '/var/opt/mgu-cleaner-status';
 const validName = /^[a-zA-Z0-9_-]{1,80}$/;
 const protectedApps = /^(sys_monitor\d*|robertn_store\d*|oap-mainapp|store)$/;
 
@@ -27,14 +26,14 @@ function optional(file) {
 
 function home(uid) { return path.join(homes,'oap_' + uid); }
 
-function monitorUID() {
+function appUID(repo, app, pattern) {
     const sources = json(updater+'/sources.json').sources;
     const aliases = optional(updater+'/state/aliases.json') || {};
     const origins = json(updater+'/state/origins.json');
-    const source = sources.find(item => item.type === 'github' && item.repo === repo);
+    const source = sources.find(item => item.type === 'github' && String(item.repo).toLowerCase() === repo.toLowerCase());
     if (!source) return 0;
-    const id = aliases[source.id + ':sys_monitor'] || 'sys_monitor';
-    if (!/^sys_monitor(?:[2-9]|[1-9]\d+)?$/.test(id) || !origins[id] || origins[id].source !== source.id) return 0;
+    const id = aliases[source.id + ':' + app] || app;
+    if (!pattern.test(id) || !origins[id] || origins[id].source !== source.id) return 0;
     const entry = optional(path.join(registry,id+'.json'));
     const uid = entry && entry.userId;
     if (!Number.isInteger(uid) || uid < 12203 || uid > 65535) return 0;
@@ -140,8 +139,44 @@ async function stop(request, caller) {
     return {exited:false};
 }
 
+function cleanerControl(request) {
+    const file = path.join(cleanerDirectory,'automatic-off');
+    const installed = fs.existsSync('/var/opt/orphan-uid-cleaner/current/boot-cleanup.js');
+    if (!installed) return {installed:false};
+    const component = optional('/var/opt/orphan-uid-cleaner/current/component.json');
+    const version = component && /^(\d+)\.(\d+)\.(\d+)$/.exec(component.version);
+    if (!version || !(Number(version[1]) || Number(version[2]) > 4 ||
+        (Number(version[2]) === 4 && Number(version[3]) >= 7)))
+        return {installed:true, upgradeRequired:true};
+    if (request.action === 'cleaner-automatic') {
+        if (request.confirm !== true || typeof request.enabled !== 'boolean')
+            throw new Error('Confirm the automatic cleanup setting');
+        try { fs.mkdirSync(cleanerDirectory,0o700); }
+        catch (error) { if (error.code !== 'EEXIST') throw error; }
+        const stat = fs.lstatSync(cleanerDirectory);
+        if (!stat.isDirectory() || stat.uid !== 0 || (stat.mode & 0o022))
+            throw new Error('Unsafe cleaner settings directory');
+        if (request.enabled) {
+            try { fs.unlinkSync(file); }
+            catch (error) { if (error.code !== 'ENOENT') throw error; }
+        } else {
+            try {
+                const fd = fs.openSync(file,'wx',0o600);
+                try { fs.fsyncSync(fd); }
+                finally { fs.closeSync(fd); }
+            } catch (error) { if (error.code !== 'EEXIST') throw error; }
+        }
+        const dirfd = fs.openSync(cleanerDirectory,'r');
+        try { fs.fsyncSync(dirfd); } finally { fs.closeSync(dirfd); }
+    }
+    const status = optional(path.join(cleanerDirectory,'status.json'));
+    return {installed:true, automatic:!fs.existsSync(file), status:status && status.schema === 1 ? status : null};
+}
+
 async function handle(request, uid) {
     switch (request.action) {
+    case 'cleaner-status':
+    case 'cleaner-automatic': return cleanerControl(request);
     case 'status':
         return Object.assign(inventory(),{snapshots:(fs.existsSync(backups) ? fs.readdirSync(backups) : []).filter(name => validName.test(name))
             .sort().reverse().slice(0,16).map(name => {
@@ -166,7 +201,8 @@ async function handle(request, uid) {
     }
 }
 
-function serve() {
+function serve(socketName, resolveUID, handleRequest) {
+    const socket = path.join(runtime,socketName);
     process.umask(0o077);
     if (!fs.existsSync(runtime)) fs.mkdirSync(runtime,0o755);
     const directory = fs.lstatSync(runtime);
@@ -180,7 +216,7 @@ function serve() {
     let allowed = 0, generation = 0, busy = false;
     function refresh() {
         let uid = 0;
-        try { uid = monitorUID(); } catch (error) { /* Deny access while installation state is unavailable. */ }
+        try { uid = resolveUID(); } catch (error) { /* Deny access while installation state is unavailable. */ }
         if (uid === allowed) return;
         fs.chmodSync(socket,0o600);
         fs.chownSync(socket,0,uid);
@@ -209,7 +245,7 @@ function serve() {
                 if (!allowed || accepted !== generation) throw new Error('Maintenance access unavailable');
                 if (busy) throw new Error('Maintenance is busy');
                 busy = true;
-                try { respond({type:'maintenance',action:request.action,report:await handle(request,allowed)}); }
+                try { respond({type:'maintenance',action:request.action,report:await handleRequest(request,allowed)}); }
                 finally { busy = false; }
             } catch (error) {
                 respond({type:'error',op:'maintenance',error:error.code ? 'Maintenance ' + error.code : error.message});
@@ -222,5 +258,14 @@ function serve() {
     });
 }
 
-if (require.main === module) serve();
+if (require.main === module) {
+    serve('control.sock', () => appUID('statist1c/idrive7-system-monitor', 'sys_monitor',
+        /^sys_monitor(?:[2-9]|[1-9]\d+)?$/), handle);
+    serve('devconnect.sock', () => appUID('statist1c/DevConnect', 'devconnect_live',
+        /^devconnect_live(?:[2-9]|[1-9]\d+)?$/), request => {
+        if (request.action !== 'cleaner-status' && request.action !== 'cleaner-automatic')
+            throw new Error('Maintenance action unavailable');
+        return cleanerControl(request);
+    });
+}
 module.exports = {readProcess};

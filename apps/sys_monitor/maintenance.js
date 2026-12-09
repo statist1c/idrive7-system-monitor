@@ -92,6 +92,7 @@ function tab(dataDir, sample, redraw) {
             if (action === 'orphan-scan' && (!result.orphans || result.orphans.available !== true))
                 throw new Error('Orphan scan unavailable');
             if (action === 'orphan-scan') scannedAt = new Date();
+            if (action === 'cleaner-status' || action === 'cleaner-automatic') result = {cleaner:result};
             if (action === 'orphan-review') {
                 reviewed = result.orphans && result.orphans.rows[0];
                 delete result.orphans;
@@ -105,6 +106,7 @@ function tab(dataDir, sample, redraw) {
         parent = next === 'orphan' || next === 'backup' ? {page, scroll} : null;
         reviewed = null;
         page = next; chosen = item || null; scroll = 0; prompt = null;
+        if (next === 'cleaner') return send('cleaner-status');
         if (next === 'orphans') return send('orphan-scan');
         if (next === 'orphan') return send('orphan-review', { uid: item.uid });
         if (next === 'backup') return send('preview', { name: item.name });
@@ -125,7 +127,7 @@ function tab(dataDir, sample, redraw) {
     }
     function draw(cv, t, G, fit, withAlpha) {
         const title = page === 'orphans' ? 'Orphaned UIDs' : page === 'orphan' ? 'UID ' + chosen.uid :
-            page === 'backup' ? 'Backup contents' : 'Backups';
+            page === 'backup' ? 'Backup contents' : page === 'cleaner' ? 'Orphan UID Cleaner' : 'Backups';
         G.panel(cv, t, 24, 44, 408, 454, 'MAINTENANCE');
         G.panel(cv, t, 450, 44, 1126, 454, title);
         if (parent) {
@@ -139,10 +141,11 @@ function tab(dataDir, sample, redraw) {
         cv.text(u ? u.orphaned + ' held without an app' : 'UID inventory unavailable', 48, 218, 23, t.text);
         const button = (x, y, w, label, run, key) => G.button(cv, t, x, y, w, 45, label, run,
             { key: 'maintenance-' + key, busy: pending });
-        button(48, 251, 360, 'Scan orphaned UIDs', () => open('orphans'), 'scan');
-        button(48, 306, 360, 'Backups', () => open('backups'), 'backups');
-        button(48, 361, 360, 'Create backup', sample || !u || error || (report.capabilities && !report.capabilities.snapshot) ? null :
+        button(48, 246, 360, 'Scan orphaned UIDs', () => open('orphans'), 'scan');
+        button(48, 292, 360, 'Backups', () => open('backups'), 'backups');
+        button(48, 338, 360, 'Create backup', sample || !u || error || (report.capabilities && !report.capabilities.snapshot) ? null :
             () => confirm('Back up app inventory and staged packages?', 'snapshot', { confirm: true }), 'create');
+        button(48, 384, 360, 'Orphan UID Cleaner', () => open('cleaner'), 'cleaner');
         const queued = report.orphans && report.orphans.queue;
         const message = error || (sample ? 'Sample data only' : pending ? 'Working…' :
             queued ? 'UID ' + queued.uid + ' queued for startup' :
@@ -197,6 +200,35 @@ function tab(dataDir, sample, redraw) {
             preview.forEach(pkg => entries.push([pkg.id + '  ' + pkg.version, pkg.blocked || 'Stage for the next start',
                 pkg.blocked || error ? null : () => confirm('Restore ' + pkg.id + ' ' + pkg.version + '?', 'restore',
                     { name: chosen.name, file: pkg.file, confirm: true })]));
+        } else if (page === 'cleaner') {
+            const cleaner = report.cleaner;
+            if (cleaner && !cleaner.installed) entries.push(['Orphan UID Cleaner is optional', 'Install it from its MGU Store source for cleanup history.', null]);
+            if (cleaner && cleaner.upgradeRequired)
+                entries.push(['Update Orphan UID Cleaner', 'Version 0.4.7 or later is required.', null]);
+            if (cleaner && cleaner.installed && !cleaner.upgradeRequired) {
+                entries.push(['Automatic cleanup: ' + (cleaner.automatic ? 'On' : 'Off'),
+                    'Changes apply to new work at the next startup',
+                    () => confirm((cleaner.automatic ? 'Turn off' : 'Turn on') + ' automatic cleanup?',
+                        'cleaner-automatic', {enabled:!cleaner.automatic,confirm:true})]);
+                const status = cleaner.status;
+                if (!status) entries.push(['No cleanup report yet', 'Reports appear after the cleaner runs at startup.', null]);
+                else {
+                    entries.push([status.counts.free + ' free · ' + status.counts.held + ' held',
+                        new Date(status.at).toLocaleString(), null]);
+                    (status.history || []).forEach(run => {
+                        entries.push([new Date(run.at).toLocaleString() + ' · ' + run.released + ' released',
+                            run.stopReason, null]);
+                        (run.apps || []).forEach(app => entries.push([app.app || 'Unknown app',
+                            app.uids.join(', ') + ' · Backups verified before release', null]));
+                    });
+                    (status.apps || []).forEach(app => {
+                        if (app.ready || app.deferred) entries.push([app.app || 'Unknown app',
+                            app.ready + ' queued · ' + app.deferred + ' deferred', null]);
+                        (app.skipped || []).forEach(row =>
+                            entries.push([(app.app || 'Unknown app') + ' · UID ' + row.uid,row.reason,null]));
+                    });
+                }
+            }
         } else entries = (report.snapshots || []).map(row => [row.name, row.files + ' backup entries', () => open('backup', row)]);
         if (!entries.length) {
             const empty = error === 'Maintenance setup required' ? 'Install a compatible maintenance updater and open this tab again.' :
