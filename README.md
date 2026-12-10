@@ -4,7 +4,7 @@ An activity monitor for BMW iDrive 7 head units (MGU): what uses the head unit's
 
 | App | Version | Internet | Reads from the car |
 | :--- | :---: | :---: | :--- |
-| [System Monitor](#system-monitor) | 1.1.7 | No | Head-unit processes and app inventory |
+| [System Monitor](#system-monitor) | 1.1.8 | No | Head-unit processes and app inventory |
 
 ## Install
 
@@ -29,13 +29,13 @@ Shows what uses the head unit's memory and processor, like a computer's activity
 
 > **Use Maintenance with care.** The required **System Monitor Maintenance Tool** can stop a running app. Use **Kill process** while parked and confirm you have selected the intended app. Stopping it can interrupt what it is doing or lose unsaved work. The tool only accepts eligible Store-installed third-party processes.
 
-Open **Maintenance** between **Processes** and **Settings**. It starts with an orphaned UID scan, groups apps by count, and shows the last successful scan time. The Back button in a UID or backup detail returns to the previous scroll position.
+Open **Maintenance** between **Processes** and **Settings**. It starts with an orphaned UID scan, groups apps by count, and shows the last successful scan time. The **Orphaned UIDs** button opens the list. Use **Scan** beside the UID counts to refresh it. The Back button in a UID or backup detail returns to the previous scroll position.
 
 **System Monitor Maintenance Tool** runs as a separate local service. It uses the supported Store tool installation path and requires no patches to Updater or Deploy. It provides UID inventory, orphan review, and existing backup listing, preview and verification. **Kill process** requests a confirmed graceful stop for eligible Store-installed third-party apps.
 
 In **Maintenance**, open **Orphan UID Cleaner** from the left-side buttons. The view shows recent runs, verified releases and why candidates were skipped. Install or update [Orphan UID Cleaner](https://github.com/statist1c/Orphan-UID-Cleaner) separately from its Store source. With Cleaner 0.4.7 or later and Maintenance Tool 0.2.0, you can turn automatic cleanup on or off. It defaults to on. The setting controls new work at startup and allows an interrupted transaction to finish recovery.
 
-With Maintenance Tool 0.3.1 and Orphan UID Cleaner 0.4.8, **Manual recover (restart required)** queues a selected older BMW orphan for the next startup. The newest orphan stays protected. The cleaner rechecks the UID and verifies a backup before freeing it. The list sorts by last modification time within each app. Maintenance Tool 0.3.1 also makes the orphan list and next-startup recovery available in DevConnect 0.2.28 through its existing local maintenance connection. Snapshot creation and package restore remain disabled.
+With Maintenance Tool 0.3.1 and Orphan UID Cleaner 0.4.8, **Free (Remove)** beside **Back** queues a selected older BMW orphan for the next startup after confirmation. The action requires a restart. The newest orphan stays protected. The cleaner rechecks the UID and verifies a backup before freeing it. The list sorts by last modification time within each app. Maintenance Tool 0.3.1 also makes the orphan list and next-startup recovery available in DevConnect 0.2.28 through its existing local maintenance connection. Snapshot creation and package restore remain disabled.
 
 **Backups** can delete an individual MGU Deploy rollback snapshot or all removable snapshots with Maintenance Tool 0.4.1. Both actions require confirmation and permanently remove the selected rollback copies. The factory `stock` set and Orphan UID Cleaner archives are excluded. Deletion waits for you to retry if MGU Deploy is busy. Where the standalone tool is absent, System Monitor can still connect to a compatible installation of the earlier updater-backed patch.
 

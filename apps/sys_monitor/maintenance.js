@@ -112,10 +112,20 @@ function tab(dataDir, sample, redraw) {
         reviewed = null;
         page = next; chosen = item || null; scroll = 0; prompt = null;
         if (next === 'cleaner') return send('cleaner-status');
-        if (next === 'orphans') return send('orphan-scan');
+        if (next === 'orphans') {
+            if (!report.orphans) return scan();
+            error = '';
+            redraw();
+            return Promise.resolve();
+        }
         if (next === 'orphan') return send('orphan-review', { uid: item.uid });
         if (next === 'backup') return send('preview', { name: item.name });
         return send('status');
+    }
+    function scan() {
+        if (pending) return Promise.resolve();
+        page = 'orphans'; chosen = null; parent = null; prompt = null; scroll = 0;
+        return send('orphan-scan');
     }
     function back() {
         if (!parent || pending) return;
@@ -137,8 +147,17 @@ function tab(dataDir, sample, redraw) {
         G.panel(cv, t, 450, 44, 1126, 454, title);
         if (parent) {
             const style = {font:'bold'};
-            G.button(cv, t, 480 + cv.textWidth(title, 26, style) + 28, 57, 0, 40,
+            const backX = 480 + cv.textWidth(title, 26, style) + 28;
+            G.button(cv, t, backX, 57, 120, 40,
                 'Back', back, {key:'maintenance-back', busy:pending});
+            if (page === 'orphan') {
+                const free = reviewed && reviewed.uid === chosen.uid && reviewed.canQueue &&
+                    !pending && !error && !prompt && !report.manualQueued;
+                G.button(cv, t, backX + 136, 57, 208, 40, 'Free (Remove)', free ? () =>
+                    confirm('Queue recovery for UID ' + reviewed.uid + '? Restart required.',
+                        'cleaner-queue', {uid:reviewed.uid,modifiedAt:reviewed.modifiedAt,confirm:true}) : null,
+                    {key:'maintenance-free', busy:pending});
+            }
         }
         const u = report.uids;
         cv.text(u ? String(u.free) : '--', 48, 146, 53, t.cold, { font: 'bold' });
@@ -146,7 +165,8 @@ function tab(dataDir, sample, redraw) {
         cv.text(u ? u.orphaned + ' held without an app' : 'UID inventory unavailable', 48, 218, 23, t.text);
         const button = (x, y, w, label, run, key) => G.button(cv, t, x, y, w, 45, label, run,
             { key: 'maintenance-' + key, busy: pending });
-        button(48, 246, 360, 'Scan orphaned UIDs', () => open('orphans'), 'scan');
+        button(278, 99, 130, 'Scan', scan, 'scan');
+        button(48, 246, 360, 'Orphaned UIDs', () => open('orphans'), 'orphans');
         button(48, 292, 360, 'Backups', () => open('backups'), 'backups');
         button(48, 338, 360, 'Create backup', sample || !u || error || (report.capabilities && !report.capabilities.snapshot) ? null :
             () => confirm('Back up app inventory and staged packages?', 'snapshot', { confirm: true }), 'create');
@@ -198,10 +218,6 @@ function tab(dataDir, sample, redraw) {
                 entries.push([row.id || 'Unknown app', [row.version, row.installedVersion && 'Registered ' + row.installedVersion, row.reason].filter(Boolean).join(' · '), null]);
                 const queue = mode => confirm((mode === 'reclaim' ? 'Archive and reclaim' : 'Archive only') + ' UID ' + row.uid + ' at startup?',
                     'orphan-queue', { uid: row.uid, token: row.token, mode, confirm: true });
-                if (!error && row.canQueue) entries.push(['Manual recover (restart required)',
-                    'Verify backup and reclaim UID at next startup', report.manualQueued ? null : () =>
-                        confirm('Queue recovery for UID ' + row.uid + '? Restart required.',
-                            'cleaner-queue', {uid:row.uid,modifiedAt:row.modifiedAt,confirm:true})]);
                 if (!error && row.canArchive) entries.push(['Archive only', 'Keep the original home', !scans.queue ? () => queue('archive') : null]);
                 if (!error && row.canReclaim) entries.push(['Archive and reclaim', 'Verify ownership and archive before removing the home', !scans.queue ? () => queue('reclaim') : null]);
             }
