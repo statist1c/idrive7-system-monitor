@@ -18,6 +18,7 @@
  * and says so.
  */
 const path = require('path');
+const os = require('os');
 const mgu = require('./kit/mgu');
 const { withAlpha } = require('./kit/canvas');
 const G = require('./kit/gauges');
@@ -267,7 +268,7 @@ mgu.run({
             if (cv.own) cv.target(24 + 4 * ((1552 - 64) / 5 + 16), 44, (1552 - 64) / 5, 115, () => { page = PG_CPU; redraw(); }, 'tile_cpu', 8);
 
             // left: what uses the most memory (a tap or press: its details)
-            const p = G.panel(cv, t, 24, 176, 760, 336, 'Using the most memory');
+            const p = G.panel(cv, t, 24, 176, 760, 232, 'Using the most memory');
             if (snap.restricted) drawRestricted(cv, t, 48, 270);
             else {
                 const top = rows(true, 'mem'), most = top.length ? top[0].mem : 1;
@@ -284,6 +285,23 @@ mgu.run({
                     if (i < n - 1) cv.fillRect(48, y + 40, 712, 1, withAlpha(t.tick, 0.25));
                 });
             }
+
+            G.panel(cv, t, 24, 413, 760, 99, 'MGU network');
+            const interfaces = sample ? {'eth0':[{family:'IPv4',address:'169.254.90.58',netmask:'255.255.0.0'}]} :
+                os.networkInterfaces();
+            const addresses = [];
+            Object.keys(interfaces).sort().forEach(name => {
+                (interfaces[name] || []).forEach(info => {
+                    if (!info.internal && (info.family === 'IPv4' || info.family === 4))
+                        addresses.push({name, address:info.address, mask:info.netmask});
+                });
+            });
+            addresses.sort((a,b) => Number(b.address.indexOf('169.254.') === 0) - Number(a.address.indexOf('169.254.') === 0));
+            addresses.slice(0,2).forEach((row,index) => {
+                const label = row.name + '  ·  ' + row.address + '  ·  Mask ' + (row.mask || 'unavailable');
+                cv.text(fitText(cv, label, 710, 18, {literal:true}), 48, 479 + index * 22, 18, t.text, {literal:true});
+            });
+            if (!addresses.length) cv.text('No IPv4 address available',48,482,18,t.dim);
 
             // right: memory and processor over the last minutes
             const q = G.panel(cv, t, 804, 176, 772, 336, 'Last ' + Math.round(HISTORY_S / 60) + ' minutes');

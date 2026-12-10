@@ -92,6 +92,10 @@ function tab(dataDir, sample, redraw) {
             if (action === 'orphan-scan' && (!result.orphans || result.orphans.available !== true))
                 throw new Error('Orphan scan unavailable');
             if (action === 'orphan-scan') scannedAt = new Date();
+            if (action === 'backup-delete' || action === 'backup-delete-all') {
+                result.backupDeleted = result.deleted;
+                page = 'backups'; chosen = null; parent = null; scroll = 0;
+            } else delete report.backupDeleted;
             if (action === 'cleaner-queue') result = {manualQueued:result.queuedUid};
             if (action === 'cleaner-status' || action === 'cleaner-automatic') result = {cleaner:result};
             if (action === 'orphan-review') {
@@ -149,7 +153,8 @@ function tab(dataDir, sample, redraw) {
         button(48, 384, 360, 'Orphan UID Cleaner', () => open('cleaner'), 'cleaner');
         const queued = report.orphans && report.orphans.queue;
         const message = error || (sample ? 'Sample data only' : pending ? 'Working…' :
-            report.manualQueued ? 'UID ' + report.manualQueued + ' queued. Restart required.' :
+            Number.isInteger(report.backupDeleted) ? report.backupDeleted + ' backups removed' :
+                report.manualQueued ? 'UID ' + report.manualQueued + ' queued. Restart required.' :
                 queued ? 'UID ' + queued.uid + ' queued for startup' :
                 report.restore ? 'Package staged for startup' : report.created ? 'Backup created' :
                     page === 'orphans' && scannedAt ? 'Last scan ' + scannedAt.toLocaleTimeString() : '');
@@ -205,6 +210,8 @@ function tab(dataDir, sample, redraw) {
             entries.push(['Verify backup', verified ? (verified.ok ? 'Checksum verification passed' : 'Checksum verification failed') : '',
                 () => send('verify', { name: chosen.name })]);
             const preview = report.preview && report.preview.name === chosen.name ? report.preview.packages : [];
+            if (chosen.canDelete) entries.push(['Delete this backup', 'Permanently remove this rollback snapshot',
+                () => confirm('Permanently delete this backup?', 'backup-delete', {name:chosen.name,confirm:true})]);
             preview.forEach(pkg => entries.push([pkg.id + '  ' + pkg.version, pkg.blocked || 'Stage for the next start',
                 pkg.blocked || error ? null : () => confirm('Restore ' + pkg.id + ' ' + pkg.version + '?', 'restore',
                     { name: chosen.name, file: pkg.file, confirm: true })]));
@@ -237,7 +244,13 @@ function tab(dataDir, sample, redraw) {
                     });
                 }
             }
-        } else entries = (report.snapshots || []).map(row => [row.name, row.files + ' backup entries', () => open('backup', row)]);
+        } else {
+            const snapshots = report.snapshots || [];
+            if (snapshots.some(row => row.canDelete)) entries.push(['Delete all install backups',
+                'Keep the factory rollback set',
+                () => confirm('Permanently delete all install backups?', 'backup-delete-all', {confirm:true})]);
+            entries = entries.concat(snapshots.map(row => [row.name, row.files + ' backup entries', () => open('backup', row)]));
+        }
         if (!entries.length) {
             const empty = error === 'Maintenance setup required' ? 'Install a compatible maintenance updater and open this tab again.' :
                 error ? 'Unable to load maintenance results' : pending ? 'Loading maintenance results…' :

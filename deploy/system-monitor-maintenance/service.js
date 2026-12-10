@@ -241,17 +241,53 @@ function cleanerControl(request) {
     return {installed:true, automatic:!fs.existsSync(file), status:status && status.schema === 1 ? status : null};
 }
 
+const removableBackup = /^\d{8}T\d{9}Z-[a-zA-Z0-9_-]+$/;
+
+function listBackups() {
+    return (fs.existsSync(backups) ? fs.readdirSync(backups) : []).filter(name => validName.test(name))
+        .sort().reverse().map(name => {
+            try { return {name,files:backupManifest(name).entries.length,canDelete:removableBackup.test(name)}; }
+            catch (error) { return null; }
+        }).filter(Boolean);
+}
+
+function deleteBackups(request) {
+    if (request.confirm !== true) throw new Error('Confirm backup deletion');
+    const all = request.action === 'backup-delete-all';
+    if (!all && (typeof request.name !== 'string' || !removableBackup.test(request.name)))
+        throw new Error('This backup is protected');
+    const lock = path.join(deploy,'lock');
+    const marker = lock+'.maintenance-'+process.pid;
+    const boot = fs.readFileSync('/proc/sys/kernel/random/boot_id','utf8').trim();
+    fs.writeFileSync(marker,process.pid+' '+boot+'\n',{flag:'wx',mode:0o600});
+    try {
+        try { fs.linkSync(marker,lock); }
+        catch (error) {
+            if (error.code === 'EEXIST') throw new Error('MGU Deploy is busy or needs its lock cleared');
+            throw error;
+        }
+        try {
+            const names = all ? listBackups().filter(row => row.canDelete).map(row => row.name) : [request.name];
+            for (const name of names) {
+                const snapshot = backupManifest(name);
+                cp.execFileSync('/bin/rm',['-r','--',snapshot.dir],{timeout:10000,stdio:'ignore'});
+            }
+            return {deleted:names.length,snapshots:listBackups()};
+        } finally {
+            if (fs.lstatSync(marker).ino === fs.lstatSync(lock).ino) fs.unlinkSync(lock);
+        }
+    } finally { fs.unlinkSync(marker); }
+}
+
 async function handle(request, uid) {
     switch (request.action) {
     case 'cleaner-queue':
     case 'cleaner-status':
     case 'cleaner-automatic': return cleanerControl(request);
     case 'status':
-        return Object.assign(inventory(),{snapshots:(fs.existsSync(backups) ? fs.readdirSync(backups) : []).filter(name => validName.test(name))
-            .sort().reverse().slice(0,16).map(name => {
-                try { return {name,files:backupManifest(name).entries.length}; }
-                catch (error) { return null; }
-            }).filter(Boolean)});
+        return Object.assign(inventory(),{snapshots:listBackups()});
+    case 'backup-delete':
+    case 'backup-delete-all': return deleteBackups(request);
     case 'orphan-scan': return inventory();
     case 'orphan-review':
         if (!Number.isSafeInteger(request.uid) || request.uid < 1) throw new Error('Invalid UID');
@@ -345,4 +381,4 @@ if (require.main === module) {
         return report;
     });
 }
-module.exports = {readProcess};
+module.exports = {readProcess, deleteBackups};
