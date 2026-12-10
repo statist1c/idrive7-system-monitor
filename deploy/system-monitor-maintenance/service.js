@@ -368,6 +368,9 @@ if (require.main === module) {
         /^sys_monitor(?:[2-9]|[1-9]\d+)?$/), handle);
     serve('devconnect.sock', () => appUID('statist1c/DevConnect', 'devconnect_live',
         /^devconnect_live(?:[2-9]|[1-9]\d+)?$/), request => {
+        if (request.action === 'backup-list') return {snapshots:listBackups()};
+        if (request.action === 'backup-delete' || request.action === 'backup-delete-all')
+            return deleteBackups(request);
         if (!['cleaner-status','cleaner-automatic','cleaner-queue'].includes(request.action))
             throw new Error('Maintenance action unavailable');
         const report = cleanerControl(request);

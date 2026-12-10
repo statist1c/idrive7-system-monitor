@@ -37,7 +37,7 @@ In **Maintenance**, open **Orphan UID Cleaner** from the left-side buttons. The 
 
 With Maintenance Tool 0.3.1 and Orphan UID Cleaner 0.4.8, **Manual recover (restart required)** queues a selected older BMW orphan for the next startup. The newest orphan stays protected. The cleaner rechecks the UID and verifies a backup before freeing it. The list sorts by last modification time within each app. Maintenance Tool 0.3.1 also makes the orphan list and next-startup recovery available in DevConnect 0.2.28 through its existing local maintenance connection. Snapshot creation and package restore remain disabled.
 
-**Backups** can delete an individual MGU Deploy rollback snapshot or all removable snapshots with Maintenance Tool 0.4.0. Both actions require confirmation and permanently remove the selected rollback copies. The factory `stock` set and Orphan UID Cleaner archives are excluded. Deletion waits for you to retry if MGU Deploy is busy. Where the standalone tool is absent, System Monitor can still connect to a compatible installation of the earlier updater-backed patch.
+**Backups** can delete an individual MGU Deploy rollback snapshot or all removable snapshots with Maintenance Tool 0.4.1. Both actions require confirmation and permanently remove the selected rollback copies. The factory `stock` set and Orphan UID Cleaner archives are excluded. Deletion waits for you to retry if MGU Deploy is busy. Where the standalone tool is absent, System Monitor can still connect to a compatible installation of the earlier updater-backed patch.
 
 | Processor | Processes |
 | :---: | :---: |
