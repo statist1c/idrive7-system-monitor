@@ -205,7 +205,7 @@ function cleanerControl(request) {
         const fd = fs.openSync(temp,'wx',0o600);
         try {
             fs.writeFileSync(fd,JSON.stringify({uid:row.uid,app:row.id,activeUid,mtime:row.modifiedAt,
-                inode:stat.ino,device:stat.dev}));
+                inode:stat.ino,device:stat.dev,at:new Date().toISOString()}));
             fs.fsyncSync(fd);
             fs.linkSync(temp,manual);
         } catch (error) {
@@ -238,7 +238,7 @@ function cleanerControl(request) {
         try { fs.fsyncSync(dirfd); } finally { fs.closeSync(dirfd); }
     }
     const status = optional(path.join(cleanerDirectory,'status.json'));
-    return {installed:true, automatic:!fs.existsSync(file), status:status && status.schema === 1 ? status : null};
+    return {installed:true, manualHistory:manualResults(), automatic:!fs.existsSync(file), status:status && status.schema === 1 ? status : null};
 }
 
 const removableBackup = /^\d{8}T\d{9}Z-[a-zA-Z0-9_-]+$/;
@@ -279,6 +279,29 @@ function deleteBackups(request) {
     } finally { fs.unlinkSync(marker); }
 }
 
+function manualResults(uid) {
+    const recovery = '/var/opt/orphan-uid-cleaner/recovery';
+    const rows = [];
+    for (const file of ['cleanup.jsonl.previous','cleanup.jsonl']) {
+        const log = path.join(recovery,file);
+        if (!fs.existsSync(log)) continue;
+        fs.readFileSync(log,'utf8').split('\n').forEach(line => {
+            try {
+                const row = JSON.parse(line);
+                if ((uid == null || row.uid === uid) && ['manual-released','manual-skipped'].includes(row.event))
+                    rows.push({uid:row.uid,at:row.at,status:row.event === 'manual-released' ? 'Released' : 'Refused',
+                        reason:typeof row.reason === 'string' ? row.reason.slice(0,240) : ''});
+            } catch (error) { /* Ignore incomplete log rows. */ }
+        });
+    }
+    const followup = uid == null ? null : optional(path.join(recovery,'manual-followup-'+uid+'.json'));
+    const match = followup && rows.find(row => row.at === followup.attemptAt);
+    if (match) match.followup = followup;
+    const queued = optional(path.join(cleanerDirectory,'manual-request.json'));
+    if (queued && (uid == null || queued.uid === uid)) rows.push({uid:queued.uid,at:queued.at || null,status:'Queued'});
+    return rows.reverse().slice(0,5);
+}
+
 async function handle(request, uid) {
     switch (request.action) {
     case 'cleaner-queue':
@@ -291,7 +314,7 @@ async function handle(request, uid) {
     case 'orphan-scan': return inventory();
     case 'orphan-review':
         if (!Number.isSafeInteger(request.uid) || request.uid < 1) throw new Error('Invalid UID');
-        return inventory(request.uid);
+        return Object.assign(inventory(request.uid),{manualResults:manualResults(request.uid)});
     case 'preview': {
         const manifest = backupManifest(request.name);
         return {preview:{name:request.name,packages:manifest.entries.map(entry => {

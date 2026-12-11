@@ -110,6 +110,7 @@ function tab(dataDir, sample, redraw) {
         if (pending) return Promise.resolve();
         parent = next === 'orphan' || next === 'backup' ? {page, scroll} : null;
         reviewed = null;
+        delete report.manualResults;
         page = next; chosen = item || null; scroll = 0; prompt = null;
         if (next === 'cleaner') return send('cleaner-status');
         if (next === 'orphans') {
@@ -221,6 +222,22 @@ function tab(dataDir, sample, redraw) {
                 if (!error && row.canArchive) entries.push(['Archive only', 'Keep the original home', !scans.queue ? () => queue('archive') : null]);
                 if (!error && row.canReclaim) entries.push(['Archive and reclaim', 'Verify ownership and archive before removing the home', !scans.queue ? () => queue('reclaim') : null]);
             }
+            (report.manualResults || []).forEach(result => {
+                const when = result.at ? ' · ' + new Date(result.at).toLocaleString() : '';
+                entries.push(['Manual recovery: ' + result.status + when, result.reason || '', null]);
+                const followup = result.followup;
+                if (followup) {
+                    const details = [];
+                    if (followup.ownerUid != null) details.push('Owner UID ' + followup.ownerUid);
+                    if (followup.quota) details.push('quota: ' + followup.quota);
+                    if (followup.references != null) details.push(followup.references + ' references observed');
+                    entries.push(['Read-only follow-up · ' + new Date(followup.at).toLocaleString(),
+                        details.join(' · ') || 'No ownership details recorded', null]);
+                    const blockers = (followup.incompleteReasons || []).concat(
+                        followup.error || [], followup.truncated ? ['scan incomplete'] : []);
+                    if (blockers.length) entries.push(['Checks still incomplete', blockers.join(' · '), null]);
+                }
+            });
         } else if (page === 'backup') {
             const verified = report.verification && chosen.name === report.verification.name ? report.verification : null;
             entries.push(['Verify backup', verified ? (verified.ok ? 'Checksum verification passed' : 'Checksum verification failed') : '',
@@ -241,6 +258,10 @@ function tab(dataDir, sample, redraw) {
                     'Changes apply to new work at the next startup',
                     () => confirm((cleaner.automatic ? 'Turn off' : 'Turn on') + ' automatic cleanup?',
                         'cleaner-automatic', {enabled:!cleaner.automatic,confirm:true})]);
+                (cleaner.manualHistory || []).forEach(result => {
+                    const when = result.at ? ' · ' + new Date(result.at).toLocaleString() : '';
+                    entries.push(['UID ' + result.uid + ' · ' + result.status + when, result.reason || '', null]);
+                });
                 const status = cleaner.status;
                 if (!status) entries.push(['No cleanup report yet', 'Reports appear after the cleaner runs at startup.', null]);
                 else {

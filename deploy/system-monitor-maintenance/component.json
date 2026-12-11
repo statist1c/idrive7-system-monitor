@@ -1,7 +1,7 @@
 {
   "id": "system-monitor-maintenance",
   "kind": "tool",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "title": "System Monitor Maintenance Tool",
   "description": "Local UID and backup diagnostics for System Monitor, with guarded Store app process stop.",
   "optional": true,
