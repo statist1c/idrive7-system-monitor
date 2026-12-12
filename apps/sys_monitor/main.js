@@ -286,7 +286,6 @@ mgu.run({
                 });
             }
 
-            G.panel(cv, t, 24, 413, 760, 99, 'MGU network');
             const interfaces = sample ? {'eth0':[{family:'IPv4',address:'169.254.90.58',netmask:'255.255.0.0'}]} :
                 os.networkInterfaces();
             const addresses = [];
@@ -297,9 +296,10 @@ mgu.run({
                 });
             });
             addresses.sort((a,b) => Number(b.address.indexOf('169.254.') === 0) - Number(a.address.indexOf('169.254.') === 0));
+            G.panel(cv, t, 24, 413, 490, addresses.length > 1 ? 99 : 81, 'MGU network');
             addresses.slice(0,2).forEach((row,index) => {
                 const label = row.name + '  ·  ' + row.address + '  ·  Mask ' + (row.mask || 'unavailable');
-                cv.text(fitText(cv, label, 710, 18, {literal:true}), 48, 479 + index * 22, 18, t.text, {literal:true});
+                cv.text(fitText(cv, label, 442, 18, {literal:true}), 48, 479 + index * 22, 18, t.text, {literal:true});
             });
             if (!addresses.length) cv.text('No IPv4 address available',48,482,18,t.dim);
 
