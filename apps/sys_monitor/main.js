@@ -268,13 +268,13 @@ mgu.run({
             if (cv.own) cv.target(24 + 4 * ((1552 - 64) / 5 + 16), 44, (1552 - 64) / 5, 115, () => { page = PG_CPU; redraw(); }, 'tile_cpu', 8);
 
             // left: what uses the most memory (a tap or press: its details)
-            const p = G.panel(cv, t, 24, 176, 760, 252, 'Using the most memory');
+            const p = G.panelExact(cv, t, 24, 176, 760, 280 + ex, 'Using the most memory');
             if (snap.restricted) drawRestricted(cv, t, 48, 270);
             else {
                 const top = rows(true, 'mem'), most = top.length ? top[0].mem : 1;
-                const n = Math.max(0, Math.min(top.length, Math.floor((p.y + p.h - 12 - 232) / 46)));
+                const n = Math.max(0, Math.min(top.length, Math.floor((p.y + p.h - 12 - 232) / 42)));
                 top.slice(0, n).forEach((r, i) => {
-                    const y = 232 + i * 46;
+                    const y = 232 + i * 42;
                     if (cv.own) cv.target(40, y - 4, 728, 42, () => openDetail(r), 'top_' + r.key, 8);
                     cv.roundRect(48, y + 3, 8, 30, 4, r.self ? t.accent : growCol(t, r.grow, withAlpha(t.dim, 0.5)));
                     drawName(cv, t, r, 72, y + 28, 340, 24);
@@ -320,15 +320,16 @@ mgu.run({
                 });
             });
             addresses.sort((a,b) => Number(b.address.indexOf('169.254.') === 0) - Number(a.address.indexOf('169.254.') === 0));
-            G.panel(cv, t, 24, 435, 760, 77, 'MGU network');
+            G.panelExact(cv, t, 24, 464 + ex, 760, 48, '');
+            cv.text('MGU network', 48, 495 + ex, 18, t.text, {font:'bold'});
             const visibleAddresses = addresses.slice(0, 2);
-            const addressWidth = visibleAddresses.length > 1 ? 346 : 712;
+            const addressWidth = visibleAddresses.length > 1 ? 285 : 580;
             visibleAddresses.forEach((row, index) => {
                 const label = row.name + ' · ' + row.address + ' · ' + (row.mask || 'Mask unavailable');
-                cv.text(fitText(cv, label, addressWidth, 18, {literal:true}),
-                    48 + index * 360, 499, 18, t.text, {literal:true});
+                cv.text(fitText(cv, label, addressWidth, 16, {literal:true}),
+                    180 + index * 296, 495 + ex, 16, t.dim, {literal:true});
             });
-            if (!visibleAddresses.length) cv.text('No IPv4 address available',48,499,18,t.dim);
+            if (!visibleAddresses.length) cv.text('No IPv4 address available',180,495 + ex,16,t.dim);
             return ex;
         }
 
