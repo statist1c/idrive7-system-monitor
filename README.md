@@ -4,7 +4,7 @@ An activity monitor for BMW iDrive 7 head units (MGU): what uses the head unit's
 
 | App | Version | Internet | Reads from the car |
 | :--- | :---: | :---: | :--- |
-| [System Monitor](#system-monitor) | 1.1.14 | No | Head-unit processes and app inventory |
+| [System Monitor](#system-monitor) | 1.1.15 | No | Head-unit processes and app inventory |
 
 ## Install
 
@@ -29,7 +29,7 @@ Shows what uses the head unit's memory and processor, like a computer's activity
 
 > **Use Maintenance with care.** The required **System Monitor Maintenance Tool** can stop a running app. Use **Kill process** while parked and confirm you have selected the intended app. Stopping it can interrupt what it is doing or lose unsaved work. The tool only accepts eligible Store-installed third-party processes.
 
-**Diagnostic reporting** is off by default. In **Maintenance → Orphan UID Cleaner**, owners can opt in to sharing redacted UID diagnostics using Cleaner 0.4.10 and Maintenance Tool 0.4.3. The confirmation shows the receiver host (greenxhome.org by default). Reports include UID changes and cleanup refusals. The switch can be turned off at any time.
+**Diagnostic reporting** defaults to on with Cleaner 0.4.11. Reports go to greenxhome.org unless the owner configured a different receiver. Use **Maintenance → Orphan UID Cleaner → Diagnostic reporting** to turn uploads off or back on with Maintenance Tool 0.4.4. Saved settings carry forward. [What the Cleaner sends](https://github.com/statist1c/Orphan-UID-Cleaner#between-boot-diagnostics-and-reporting)
 
 Open **Maintenance** between **Processes** and **Settings**. It starts with an orphaned UID scan, groups apps by count, and shows the last successful scan time. The **Orphaned UIDs** button opens the list. Use **Scan** beside the UID counts to refresh it. The Back button in a UID or backup detail returns to the previous scroll position.
 

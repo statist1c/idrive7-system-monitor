@@ -163,11 +163,11 @@ async function stop(request, caller) {
     return {exited:false};
 }
 
-function diagnosticReporting(request) {
+function diagnosticReporting(request, enabledByDefault) {
     const directory = '/var/opt/orphan-uid-cleaner';
     const file = path.join(directory,'reporting.json');
     if (!fs.existsSync(path.join(directory,'current','diagnostics.js'))) return {supported:false};
-    const defaults = {enabled:false,endpoint:'https://greenxhome.org/uid-report-receiver.php'};
+    const defaults = {enabled:enabledByDefault,endpoint:'https://greenxhome.org/uid-report-receiver.php'};
     let stat;
     try { stat = fs.lstatSync(file); }
     catch (error) { if (error.code !== 'ENOENT') throw error; }
@@ -271,7 +271,8 @@ function cleanerControl(request) {
         try { fs.fsyncSync(dirfd); } finally { fs.closeSync(dirfd); }
     }
     const status = optional(path.join(cleanerDirectory,'status.json'));
-    return {installed:true, reporting:diagnosticReporting(request), manualHistory:manualResults(), automatic:!fs.existsSync(file), status:status && status.schema === 1 ? status : null};
+    return {installed:true, reporting:diagnosticReporting(request, Number(version[1]) > 0 ||
+        Number(version[2]) > 4 || (Number(version[2]) === 4 && Number(version[3]) >= 11)), manualHistory:manualResults(), automatic:!fs.existsSync(file), status:status && status.schema === 1 ? status : null};
 }
 
 const removableBackup = /^\d{8}T\d{9}Z-[a-zA-Z0-9_-]+$/;
