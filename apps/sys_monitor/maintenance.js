@@ -112,7 +112,10 @@ function tab(dataDir, sample, redraw) {
         reviewed = null;
         delete report.manualResults;
         page = next; chosen = item || null; scroll = 0; prompt = null;
-        if (next === 'cleaner') return send('cleaner-status');
+        if (next === 'cleaner') {
+            delete report.cleaner;
+            return send('cleaner-status');
+        }
         if (next === 'orphans') {
             if (!report.orphans) return scan();
             error = '';
@@ -134,6 +137,7 @@ function tab(dataDir, sample, redraw) {
         scroll = parent.scroll;
         parent = null;
         chosen = null;
+        prompt = null;
         error = '';
         redraw();
     }
@@ -146,32 +150,52 @@ function tab(dataDir, sample, redraw) {
             page === 'backup' ? 'Backup contents' : page === 'cleaner' ? 'Orphan UID Cleaner' : 'Backups';
         G.panel(cv, t, 24, 44, 408, 454, 'MAINTENANCE');
         G.panel(cv, t, 450, 44, 1126, 454, title);
-        if (parent) {
+        if (parent && page === 'orphan') {
             const style = {font:'bold'};
             const backX = 480 + cv.textWidth(title, 26, style) + 28;
             G.button(cv, t, backX, 57, 120, 40,
                 'Back', back, {key:'maintenance-back', busy:pending});
-            if (page === 'orphan') {
-                const free = reviewed && reviewed.uid === chosen.uid && reviewed.canQueue &&
-                    !pending && !error && !prompt && !report.manualQueued;
-                G.button(cv, t, backX + 136, 57, 208, 40, 'Free (Remove)', free ? () =>
-                    confirm('Queue recovery for UID ' + reviewed.uid + '? Restart required.',
-                        'cleaner-queue', {uid:reviewed.uid,modifiedAt:reviewed.modifiedAt,confirm:true}) : null,
-                    {key:'maintenance-free', busy:pending});
-            }
+            const free = reviewed && reviewed.uid === chosen.uid && reviewed.canQueue &&
+                !pending && !error && !prompt && !report.manualQueued;
+            G.button(cv, t, backX + 136, 57, 208, 40, 'Free (Remove)', free ? () =>
+                confirm('Queue recovery for UID ' + reviewed.uid + '? Restart required.',
+                    'cleaner-queue', {uid:reviewed.uid,modifiedAt:reviewed.modifiedAt,confirm:true}) : null,
+                {key:'maintenance-free', busy:pending});
         }
         const u = report.uids;
         cv.text(u ? String(u.free) : '--', 48, 146, 53, t.cold, { font: 'bold' });
         cv.text('FREE APP UIDS', 50, 180, 20, t.dim, { font: 'bold' });
         cv.text(u ? u.orphaned + ' held without an app' : 'UID inventory unavailable', 48, 218, 23, t.text);
-        const button = (x, y, w, label, run, key) => G.button(cv, t, x, y, w, 45, label, run,
+        const button = (x, y, w, label, run, key, height = 45) => G.button(cv, t, x, y, w, height, label, run,
             { key: 'maintenance-' + key, busy: pending });
-        button(278, 99, 130, 'Scan', scan, 'scan');
-        button(48, 246, 360, 'Orphaned UIDs', () => open('orphans'), 'orphans');
-        button(48, 292, 360, 'Backups', () => open('backups'), 'backups');
-        button(48, 338, 360, 'Create backup', sample || !u || error || (report.capabilities && !report.capabilities.snapshot) ? null :
-            () => confirm('Back up app inventory and staged packages?', 'snapshot', { confirm: true }), 'create');
-        button(48, 384, 360, 'Orphan UID Cleaner', () => open('cleaner'), 'cleaner');
+        const menu = (index, label, run, key) => button(48, 246 + index * 43, 360, label, run, key, 40);
+        if (page === 'orphans') button(278, 99, 130, 'Scan', scan, 'scan');
+        if (page === 'backups' || page === 'backup' || page === 'cleaner')
+            button(278, 99, 130, 'Back', page === 'backup' ? back : () => open('orphans'), 'back');
+        menu(0, 'Orphaned UIDs', () => open('orphans'), 'orphans');
+        menu(1, 'Backups', () => open('backups'), 'backups');
+        menu(2, 'Orphan UID Cleaner', () => open('cleaner'), 'cleaner');
+        if (page === 'backups') {
+            const canCreate = !sample && u && !error && !prompt &&
+                (!report.capabilities || report.capabilities.snapshot);
+            menu(3, 'Create backup', canCreate ?
+                () => confirm('Back up app inventory and staged packages?', 'snapshot', { confirm: true }) : null,
+                'create');
+        }
+        if (page === 'cleaner') {
+            const cleaner = report.cleaner;
+            const automaticKnown = !error && cleaner && typeof cleaner.automatic === 'boolean';
+            const reporting = !error && cleaner && cleaner.reporting;
+            const reportingKnown = reporting && reporting.supported && reporting.configured;
+            const state = (known, enabled) => known ? enabled ? 'On' : 'Off' : pending ? 'Loading…' : 'Unavailable';
+            menu(3, 'Automatic cleanup: ' + state(automaticKnown, cleaner && cleaner.automatic),
+                automaticKnown && !prompt ? () => confirm((cleaner.automatic ? 'Turn off' : 'Turn on') + ' automatic cleanup?',
+                    'cleaner-automatic', {enabled:!cleaner.automatic,confirm:true}) : null, 'cleaner-automatic');
+            menu(4, 'Reporting: ' + state(reportingKnown, reporting && reporting.enabled),
+                reportingKnown && !prompt ? () => confirm(reporting.enabled ?
+                    'Stop sending diagnostic reports?' : 'Send UID changes and cleanup refusals to ' + reporting.host + '?',
+                    'cleaner-reporting', {enabled:!reporting.enabled,confirm:true}) : null, 'cleaner-reporting');
+        }
         const queued = report.orphans && report.orphans.queue;
         const message = error || (sample ? 'Sample data only' : pending ? 'Working…' :
             Number.isInteger(report.backupDeleted) ? report.backupDeleted + ' backups removed' :
@@ -179,7 +203,7 @@ function tab(dataDir, sample, redraw) {
                 queued ? 'UID ' + queued.uid + ' queued for startup' :
                 report.restore ? 'Package staged for startup' : report.created ? 'Backup created' :
                     page === 'orphans' && scannedAt ? 'Last scan ' + scannedAt.toLocaleTimeString() : '');
-        cv.text(fit(cv, message, 354, 20, { literal: true }), 49, 454, 20, error ? t.warn : t.dim, { literal: true });
+        cv.text(fit(cv, message, 354, 20, { literal: true }), 49, 480, 20, error ? t.warn : t.dim, { literal: true });
         if (prompt) {
             cv.text(fit(cv, prompt.title, 1044, 29), 483, 166, 29, t.text, { font: 'bold' });
             button(484, 200, 220, 'Cancel', () => { prompt = null; redraw(); }, 'cancel');
@@ -254,18 +278,6 @@ function tab(dataDir, sample, redraw) {
             if (cleaner && cleaner.upgradeRequired)
                 entries.push(['Update Orphan UID Cleaner', 'Version 0.4.7 or later is required.', null]);
             if (cleaner && cleaner.installed && !cleaner.upgradeRequired) {
-                entries.push(['Automatic cleanup: ' + (cleaner.automatic ? 'On' : 'Off'),
-                    'Changes apply to new work at the next startup',
-                    () => confirm((cleaner.automatic ? 'Turn off' : 'Turn on') + ' automatic cleanup?',
-                        'cleaner-automatic', {enabled:!cleaner.automatic,confirm:true})]);
-                const reporting = cleaner.reporting;
-                if (reporting && reporting.supported) entries.push([
-                    'Diagnostic reporting: ' + (reporting.enabled ? 'On' : 'Off'),
-                    reporting.configured ? 'Send redacted UID diagnostics to ' + reporting.host : 'HTTPS receiver not configured',
-                    reporting.configured ? () => confirm(reporting.enabled ?
-                        'Stop sending diagnostic reports?' : 'Send UID changes and cleanup refusals to ' + reporting.host + '?',
-                        'cleaner-reporting', {enabled:!reporting.enabled,confirm:true}) : null
-                ]);
                 (cleaner.manualHistory || []).forEach(result => {
                     const when = result.at ? ' · ' + new Date(result.at).toLocaleString() : '';
                     entries.push(['UID ' + result.uid + ' · ' + result.status + when, result.reason || '', null]);
