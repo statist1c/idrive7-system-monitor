@@ -4,6 +4,7 @@ const fs = require('fs');
 const net = require('net');
 const path = require('path');
 const cp = require('child_process');
+const {URL} = require('url');
 
 const homes = '/var/opt/public/oap';
 const registry = homes + '/oap_12201/data/apps';
@@ -162,6 +163,38 @@ async function stop(request, caller) {
     return {exited:false};
 }
 
+function diagnosticReporting(request) {
+    const directory = '/var/opt/orphan-uid-cleaner';
+    const file = path.join(directory,'reporting.json');
+    if (!fs.existsSync(path.join(directory,'current','diagnostics.js'))) return {supported:false};
+    const defaults = {enabled:false,endpoint:'https://greenxhome.org/uid-report-receiver.php'};
+    let stat;
+    try { stat = fs.lstatSync(file); }
+    catch (error) { if (error.code !== 'ENOENT') throw error; }
+    const settings = !stat ? defaults :
+        stat.isFile() && stat.uid === 0 && !(stat.mode & 0o022) ? json(file) : null;
+    const configured = !!(settings && typeof settings.endpoint === 'string' &&
+        /^https:\/\/[^/?#@]+(?:\/[^?#]*)?$/.test(settings.endpoint));
+    const host = configured ? new URL(settings.endpoint).host : null;
+    if (request.action === 'cleaner-reporting') {
+        if (!configured) throw new Error('Diagnostic receiver is not configured');
+        if (request.confirm !== true || typeof request.enabled !== 'boolean')
+            throw new Error('Confirm the diagnostic reporting setting');
+        const temp = file + '.' + process.pid + '.next';
+        const fd = fs.openSync(temp,'wx',0o600);
+        try {
+            fs.writeFileSync(fd,JSON.stringify(Object.assign({},settings,{enabled:request.enabled})));
+            fs.fsyncSync(fd);
+            fs.renameSync(temp,file);
+        } finally {
+            fs.closeSync(fd);
+            if (fs.existsSync(temp)) fs.unlinkSync(temp);
+        }
+        return {supported:true,configured:true,host,enabled:request.enabled};
+    }
+    return {supported:true,configured,host,enabled:configured && settings.enabled === true};
+}
+
 function cleanerControl(request) {
     const file = path.join(cleanerDirectory,'automatic-off');
     const installed = fs.existsSync('/var/opt/orphan-uid-cleaner/current/boot-cleanup.js');
@@ -238,7 +271,7 @@ function cleanerControl(request) {
         try { fs.fsyncSync(dirfd); } finally { fs.closeSync(dirfd); }
     }
     const status = optional(path.join(cleanerDirectory,'status.json'));
-    return {installed:true, manualHistory:manualResults(), automatic:!fs.existsSync(file), status:status && status.schema === 1 ? status : null};
+    return {installed:true, reporting:diagnosticReporting(request), manualHistory:manualResults(), automatic:!fs.existsSync(file), status:status && status.schema === 1 ? status : null};
 }
 
 const removableBackup = /^\d{8}T\d{9}Z-[a-zA-Z0-9_-]+$/;
@@ -306,7 +339,8 @@ async function handle(request, uid) {
     switch (request.action) {
     case 'cleaner-queue':
     case 'cleaner-status':
-    case 'cleaner-automatic': return cleanerControl(request);
+    case 'cleaner-automatic':
+    case 'cleaner-reporting': return cleanerControl(request);
     case 'status':
         return Object.assign(inventory(),{snapshots:listBackups()});
     case 'backup-delete':

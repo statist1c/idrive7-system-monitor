@@ -97,7 +97,7 @@ function tab(dataDir, sample, redraw) {
                 page = 'backups'; chosen = null; parent = null; scroll = 0;
             } else delete report.backupDeleted;
             if (action === 'cleaner-queue') result = {manualQueued:result.queuedUid};
-            if (action === 'cleaner-status' || action === 'cleaner-automatic') result = {cleaner:result};
+            if (action === 'cleaner-status' || action === 'cleaner-automatic' || action === 'cleaner-reporting') result = {cleaner:result};
             if (action === 'orphan-review') {
                 reviewed = result.orphans && result.orphans.rows[0];
                 delete result.orphans;
@@ -258,6 +258,14 @@ function tab(dataDir, sample, redraw) {
                     'Changes apply to new work at the next startup',
                     () => confirm((cleaner.automatic ? 'Turn off' : 'Turn on') + ' automatic cleanup?',
                         'cleaner-automatic', {enabled:!cleaner.automatic,confirm:true})]);
+                const reporting = cleaner.reporting;
+                if (reporting && reporting.supported) entries.push([
+                    'Diagnostic reporting: ' + (reporting.enabled ? 'On' : 'Off'),
+                    reporting.configured ? 'Send redacted UID diagnostics to ' + reporting.host : 'HTTPS receiver not configured',
+                    reporting.configured ? () => confirm(reporting.enabled ?
+                        'Stop sending diagnostic reports?' : 'Send UID changes and cleanup refusals to ' + reporting.host + '?',
+                        'cleaner-reporting', {enabled:!reporting.enabled,confirm:true}) : null
+                ]);
                 (cleaner.manualHistory || []).forEach(result => {
                     const when = result.at ? ' · ' + new Date(result.at).toLocaleString() : '';
                     entries.push(['UID ' + result.uid + ' · ' + result.status + when, result.reason || '', null]);
