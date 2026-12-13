@@ -4,7 +4,7 @@ An activity monitor for BMW iDrive 7 head units (MGU): what uses the head unit's
 
 | App | Version | Internet | Reads from the car |
 | :--- | :---: | :---: | :--- |
-| [System Monitor](#system-monitor) | 1.1.16 | No | Head-unit processes and app inventory |
+| [System Monitor](#system-monitor) | 1.1.17 | No | Head-unit processes and app inventory |
 
 ## Install
 
@@ -31,11 +31,11 @@ Shows what uses the head unit's memory and processor, like a computer's activity
 
 **Diagnostic reporting** defaults to on with Cleaner 0.4.11. Reports go to greenxhome.org unless the owner configured a different receiver. Use **Maintenance → Orphan UID Cleaner → Reporting** to turn uploads off or back on with Maintenance Tool 0.4.4. Saved settings carry forward. [What the Cleaner sends](https://github.com/statist1c/Orphan-UID-Cleaner#between-boot-diagnostics-and-reporting)
 
-Open **Maintenance** between **Processes** and **Settings**. The left menu opens **Orphaned UIDs**, **Backups**, and **Orphan UID Cleaner**.
+Open **Maintenance** between **Processes** and **Settings**. The left menu opens **Orphaned UIDs**, **Backups**, and **Orphan UID Cleaner**. Right-edge chevrons mark the Backups and Cleaner submenus, which show only their own controls.
 
 - **Orphaned UIDs** groups apps by count and shows the last successful scan time. Use **Scan** beside the UID counts to refresh the list.
-- **Backups** puts **Create backup** beneath the main menu. The action is enabled when the backend supports snapshot creation.
-- **Orphan UID Cleaner** puts **Automatic cleanup** and **Reporting** beneath the main menu. **Reporting** shows **Unavailable** when its state is unavailable from the Maintenance backend. Cleanup history stays on the right.
+- **Backups** puts **Create backup** on the left. The action is enabled when the backend supports snapshot creation.
+- **Orphan UID Cleaner** puts **Automatic cleanup** and **Reporting** on the left. **Reporting** shows **Unavailable** when its state is unavailable from the Maintenance backend. Short hints below the controls explain when cleanup takes effect and what Reporting sends. Cleanup history stays on the right.
 
 **Back** replaces **Scan** in Backups and Orphan UID Cleaner. From a backup detail it returns to the backup list. The **Back** button in a UID detail returns to the previous scroll position.
 

@@ -168,33 +168,41 @@ function tab(dataDir, sample, redraw) {
         cv.text(u ? u.orphaned + ' held without an app' : 'UID inventory unavailable', 48, 218, 23, t.text);
         const button = (x, y, w, label, run, key, height = 45) => G.button(cv, t, x, y, w, height, label, run,
             { key: 'maintenance-' + key, busy: pending });
-        const menu = (index, label, run, key) => button(48, 246 + index * 43, 360, label, run, key, 40);
+        const menu = (y, label, run, key, submenu) => {
+            button(48, y, 360, label, run, key, 40);
+            if (submenu) {
+                cv.line(379, y + 13, 386, y + 20, 3, t.text);
+                cv.line(386, y + 20, 379, y + 27, 3, t.text);
+            }
+        };
         if (page === 'orphans') button(278, 99, 130, 'Scan', scan, 'scan');
         if (page === 'backups' || page === 'backup' || page === 'cleaner')
             button(278, 99, 130, 'Back', page === 'backup' ? back : () => open('orphans'), 'back');
-        menu(0, 'Orphaned UIDs', () => open('orphans'), 'orphans');
-        menu(1, 'Backups', () => open('backups'), 'backups');
-        menu(2, 'Orphan UID Cleaner', () => open('cleaner'), 'cleaner');
-        if (page === 'backups') {
+        if (page === 'orphans' || page === 'orphan') {
+            menu(246, 'Orphaned UIDs', () => open('orphans'), 'orphans');
+            menu(289, 'Backups', () => open('backups'), 'backups', true);
+            menu(332, 'Orphan UID Cleaner', () => open('cleaner'), 'cleaner', true);
+        } else if (page === 'backups') {
             const canCreate = !sample && u && !error && !prompt &&
                 (!report.capabilities || report.capabilities.snapshot);
-            menu(3, 'Create backup', canCreate ?
+            menu(246, 'Create backup', canCreate ?
                 () => confirm('Back up app inventory and staged packages?', 'snapshot', { confirm: true }) : null,
                 'create');
-        }
-        if (page === 'cleaner') {
+        } else if (page === 'cleaner') {
             const cleaner = report.cleaner;
             const automaticKnown = !error && cleaner && typeof cleaner.automatic === 'boolean';
             const reporting = !error && cleaner && cleaner.reporting;
             const reportingKnown = reporting && reporting.supported && reporting.configured;
             const state = (known, enabled) => known ? enabled ? 'On' : 'Off' : pending ? 'Loading…' : 'Unavailable';
-            menu(3, 'Automatic cleanup: ' + state(automaticKnown, cleaner && cleaner.automatic),
+            menu(246, 'Automatic cleanup: ' + state(automaticKnown, cleaner && cleaner.automatic),
                 automaticKnown && !prompt ? () => confirm((cleaner.automatic ? 'Turn off' : 'Turn on') + ' automatic cleanup?',
                     'cleaner-automatic', {enabled:!cleaner.automatic,confirm:true}) : null, 'cleaner-automatic');
-            menu(4, 'Reporting: ' + state(reportingKnown, reporting && reporting.enabled),
+            cv.text('New cleanup starts at next boot', 56, 306, 17, t.dim);
+            menu(320, 'Reporting: ' + state(reportingKnown, reporting && reporting.enabled),
                 reportingKnown && !prompt ? () => confirm(reporting.enabled ?
                     'Stop sending diagnostic reports?' : 'Send UID changes and cleanup refusals to ' + reporting.host + '?',
                     'cleaner-reporting', {enabled:!reporting.enabled,confirm:true}) : null, 'cleaner-reporting');
+            cv.text('Uploads redacted UID diagnostics', 56, 380, 17, t.dim);
         }
         const queued = report.orphans && report.orphans.queue;
         const message = error || (sample ? 'Sample data only' : pending ? 'Working…' :
