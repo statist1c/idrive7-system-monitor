@@ -12,6 +12,11 @@ An activity monitor for BMW iDrive 7 head units (MGU): what uses the head unit's
 2. Add `cauliflowermossgrape/idrive7-apps` as a source too, and install the renderer (`idrive7-renderd`) and the controller gate (`mgu-inputgate`) from it. Most cars that run these apps already have them.
 3. Install System Monitor. MGU Store installs **System Monitor Maintenance Tool** from the same source as a required dependency before installing the app. New versions show up in the Store.
 
+**Maintenance tools**
+
+- **System Monitor Maintenance Tool** is required and comes from the same MGU Store source. The Store installs it with System Monitor. It provides the local UID inventory and guarded Maintenance actions.
+- **Orphan UID Cleaner** is optional. Add `statist1c/Orphan-UID-Cleaner` as a separate MGU Store source to install it. Open **System Monitor → Maintenance → Orphan UID Cleaner** to control Automatic Cleanup and Reporting and see recent results. [Orphan UID Cleaner](https://github.com/statist1c/Orphan-UID-Cleaner)
+
 ## System Monitor
 
 ![System Monitor](docs/screenshots/sys_monitor.png)
@@ -53,13 +58,19 @@ UID details show recent manual requests and results with timestamps and the spec
 | :---: | :---: |
 | ![System Monitor Processor](docs/screenshots/sys_monitor_processor.png) | ![System Monitor Processes](docs/screenshots/sys_monitor_processes.png) |
 
-These previews were captured from the current System Monitor emulator using sample data. The process detail preview shows the disabled stop control for a protected head-unit process.
+The screenshots were generated from System Monitor 1.1.17 using sample data.
 
-### Full-header previews
+### Maintenance previews
 
-| Maintenance | UID details | Process details |
-| --- | --- | --- |
-| ![Grouped orphaned UIDs and scrollbar](docs/screenshots/maintenance-header-orphans.png) | ![UID details and Back button](docs/screenshots/maintenance-uid-detail.png) | ![Process details with the stop control](docs/screenshots/maintenance-header-process.png) |
+| Orphaned UIDs | UID details |
+| --- | --- |
+| ![Main Maintenance menu with Scan and submenu chevrons](docs/screenshots/maintenance-header-orphans.png) | ![UID details and Back button](docs/screenshots/maintenance-uid-detail.png) |
+
+| Backups | Orphan UID Cleaner |
+| --- | --- |
+| ![Backups submenu with Create Backup and Back](docs/screenshots/maintenance-header-backups.png) | ![Cleaner submenu with Automatic Cleanup, Reporting, and recent results](docs/screenshots/maintenance-header-cleaner.png) |
+
+![Process details with the stop control disabled for a protected process](docs/screenshots/maintenance-header-process.png)
 
 ### No temperature tile?
 
