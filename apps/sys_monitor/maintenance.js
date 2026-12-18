@@ -165,6 +165,19 @@ function tab(dataDir, sample, redraw) {
         prompt = { title, action, fields };
         redraw();
     }
+    function freeSelected() {
+        const queued = new Set(queuedUids());
+        const eligible = Array.from(selection.values()).filter(row => row.canQueue && !queued.has(row.uid));
+        if (!eligible.length || eligible.length + queued.size > 32) {
+            error = eligible.length ? 'Startup queue limit is 32 UIDs' : 'No new eligible UIDs selected';
+            redraw();
+            return;
+        }
+        const skipped = selection.size - eligible.length;
+        const note = skipped ? ' · ' + skipped + ' already queued or ineligible.' : '';
+        confirm('Queue ' + eligible.length + ' UIDs? Restart required.' + note,
+            'cleaner-queue', {items:eligible.map(row => ({uid:row.uid,modifiedAt:row.modifiedAt})),confirm:true});
+    }
     function draw(cv, t, G, fit, withAlpha) {
         const title = page === 'orphans' ? 'Orphaned UIDs' : page === 'orphan' ? 'UID ' + chosen.uid :
             page === 'backup' ? 'Backup contents' : page === 'cleaner' ? 'Orphan UID Cleaner' : 'Backups';
@@ -206,16 +219,14 @@ function tab(dataDir, sample, redraw) {
             menu(289, 'Backups', () => open('backups'), 'backups', true);
             menu(332, 'Orphan UID Cleaner', () => open('cleaner'), 'cleaner', true);
             if (page === 'orphans') {
-                const candidates = report.orphans && report.orphans.rows.some(row =>
-                    row.canQueue && !queuedUids().includes(row.uid));
+                const candidates = report.orphans && report.orphans.rows.length > 0;
                 button(48,382,174,selecting ? 'Cancel selection' : 'Select', candidates && !prompt ? () => {
                     if (selecting) resetSelection();
                     else selecting = true;
                     redraw();
                 } : null,'select',40);
                 button(234,382,174,selection.size ? 'Free (' + selection.size + ')' : 'Free',
-                    selection.size && !prompt ? () => confirm('Queue ' + selection.size + ' UIDs? Restart required.',
-                        'cleaner-queue', {items:Array.from(selection.values()),confirm:true}) : null,'free-selected',40);
+                    selection.size && !prompt ? freeSelected : null,'free-selected',40);
             }
         } else if (page === 'backups') {
             const canCreate = !sample && u && !error && !prompt &&
@@ -278,15 +289,14 @@ function tab(dataDir, sample, redraw) {
                         const modified = Number.isFinite(row.modifiedAt)
                             ? 'Last modified ' + formatTimestamp(row.modifiedAt) : '';
                         const queued = queuedUids().includes(row.uid);
-                        const pick = selecting && row.canQueue && !queued;
-                        const action = !selecting ? () => open('orphan',row) : pick ? () => {
+                        const action = selecting ? () => {
                             if (selection.has(row.uid)) selection.delete(row.uid);
-                            else if (selection.size + queuedUids().length < 32)
-                                selection.set(row.uid,{uid:row.uid,modifiedAt:row.modifiedAt});
+                            else selection.set(row.uid,row);
+                            error = '';
                             redraw();
-                        } : null;
+                        } : () => open('orphan',row);
                         entries.push(['UID ' + row.uid + (queued ? ' · Queued' : ''), modified, action,
-                            false, pick ? selection.has(row.uid) : null]);
+                            false, selecting ? selection.has(row.uid) : null]);
                     });
                 });
         } else if (page === 'orphan') {
