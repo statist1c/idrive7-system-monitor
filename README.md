@@ -4,7 +4,7 @@ An activity monitor for BMW iDrive 7 head units (MGU): what uses the head unit's
 
 | App | Version | Internet | Reads from the car |
 | :--- | :---: | :---: | :--- |
-| [System Monitor](#system-monitor) | 1.1.17 | No | Head-unit processes and app inventory |
+| [System Monitor](#system-monitor) | 1.1.18 | No | Head-unit processes and app inventory |
 
 ## Install
 
@@ -49,6 +49,8 @@ Open **Maintenance** between **Processes** and **Settings**. The left menu opens
 In **Maintenance**, open **Orphan UID Cleaner** from the left-side buttons. The view shows recent runs, verified releases and why candidates were skipped. Install or update [Orphan UID Cleaner](https://github.com/statist1c/Orphan-UID-Cleaner) separately from its Store source. With Cleaner 0.4.7 or later and Maintenance Tool 0.2.0, you can turn automatic cleanup on or off. It defaults to on. The setting controls new work at startup and allows an interrupted transaction to finish recovery.
 
 With Maintenance Tool 0.3.1 and Orphan UID Cleaner 0.4.8, **Free (Remove)** beside **Back** queues a selected older BMW orphan for the next startup after confirmation. The action requires a restart. The newest orphan stays protected. The cleaner rechecks the UID and verifies a backup before freeing it. The list sorts by last modification time within each app. Maintenance Tool 0.3.1 also makes the orphan list and next-startup recovery available in DevConnect 0.2.28 through its existing local maintenance connection. Snapshot creation and package restore remain disabled.
+
+With Maintenance Tool 0.4.5 and Cleaner 0.4.14, queue several UIDs individually with **Free (Remove)** or use **Select** in **Orphaned UIDs**, tick eligible rows, and choose **Free**. The Cleaner processes requests in order at startup and carries unfinished requests to a later reboot when the cleanup time or backup budget is reached. Maintenance timestamps use DD/MM/YYYY followed by the local time.
 
 UID details show recent manual requests and results with timestamps and the specific reason for refusals. With Cleaner 0.4.9 and Maintenance Tool 0.4.2, a refused ownership case can also show the read-only follow-up and which checks remain incomplete.
 

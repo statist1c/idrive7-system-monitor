@@ -67,6 +67,13 @@ function canOfferStop(row, sample) {
 
 const rowHeight = 38;
 
+function formatTimestamp(value) {
+    const date = new Date(value);
+    const day = String(date.getDate()).padStart(2,'0');
+    const month = String(date.getMonth()+1).padStart(2,'0');
+    return day + '/' + month + '/' + date.getFullYear() + ' ' + date.toLocaleTimeString();
+}
+
 function tab(dataDir, sample, redraw) {
     const preview = {
         uids: { free: 12, orphaned: 12 }, snapshots: [{ name: 'Maintenance backup', files: 24 }],
@@ -83,7 +90,13 @@ function tab(dataDir, sample, redraw) {
         ] }
     };
     let report = sample ? preview : {}, pending = false, error = '', page = 'orphans', chosen = null, prompt = null, scroll = 0;
-    let parent = null, scannedAt = null, reviewed = null;
+    let parent = null, scannedAt = null, reviewed = null, selecting = false;
+    const selection = new Map();
+    const queuedUids = () => (report.orphans && report.orphans.queuedUids) || [];
+    function resetSelection() {
+        selecting = false;
+        selection.clear();
+    }
     function send(action, fields) {
         if (sample) { redraw(); return Promise.resolve(); }
         if (pending) return Promise.resolve();
@@ -96,7 +109,12 @@ function tab(dataDir, sample, redraw) {
                 result.backupDeleted = result.deleted;
                 page = 'backups'; chosen = null; parent = null; scroll = 0;
             } else delete report.backupDeleted;
-            if (action === 'cleaner-queue') result = {manualQueued:result.queuedUid};
+            if (action === 'cleaner-queue') {
+                const uids = result.queuedUids || queuedUids().concat(result.queuedUid);
+                if (report.orphans) report.orphans.queuedUids = uids;
+                result = {};
+                resetSelection();
+            }
             if (action === 'cleaner-status' || action === 'cleaner-automatic' || action === 'cleaner-reporting') result = {cleaner:result};
             if (action === 'orphan-review') {
                 reviewed = result.orphans && result.orphans.rows[0];
@@ -108,6 +126,7 @@ function tab(dataDir, sample, redraw) {
     }
     function open(next, item) {
         if (pending) return Promise.resolve();
+        resetSelection();
         parent = next === 'orphan' || next === 'backup' ? {page, scroll} : null;
         reviewed = null;
         delete report.manualResults;
@@ -128,6 +147,7 @@ function tab(dataDir, sample, redraw) {
     }
     function scan() {
         if (pending) return Promise.resolve();
+        resetSelection();
         page = 'orphans'; chosen = null; parent = null; prompt = null; scroll = 0;
         return send('orphan-scan');
     }
@@ -156,7 +176,7 @@ function tab(dataDir, sample, redraw) {
             G.button(cv, t, backX, 57, 120, 40,
                 'Back', back, {key:'maintenance-back', busy:pending});
             const free = reviewed && reviewed.uid === chosen.uid && reviewed.canQueue &&
-                !pending && !error && !prompt && !report.manualQueued;
+                !pending && !error && !prompt && !queuedUids().includes(reviewed.uid);
             G.button(cv, t, backX + 136, 57, 208, 40, 'Free (Remove)', free ? () =>
                 confirm('Queue recovery for UID ' + reviewed.uid + '? Restart required.',
                     'cleaner-queue', {uid:reviewed.uid,modifiedAt:reviewed.modifiedAt,confirm:true}) : null,
@@ -175,13 +195,28 @@ function tab(dataDir, sample, redraw) {
                 cv.line(386, y + 20, 379, y + 27, 3, t.text);
             }
         };
-        if (page === 'orphans') button(278, 99, 130, 'Scan', scan, 'scan');
+        if (page === 'orphans') {
+            if (selecting) button(278, 99, 130, 'Back', () => { resetSelection(); redraw(); }, 'back');
+            else button(278, 99, 130, 'Scan', scan, 'scan');
+        }
         if (page === 'backups' || page === 'backup' || page === 'cleaner')
             button(278, 99, 130, 'Back', page === 'backup' ? back : () => open('orphans'), 'back');
         if (page === 'orphans' || page === 'orphan') {
             menu(246, 'Orphaned UIDs', () => open('orphans'), 'orphans');
             menu(289, 'Backups', () => open('backups'), 'backups', true);
             menu(332, 'Orphan UID Cleaner', () => open('cleaner'), 'cleaner', true);
+            if (page === 'orphans') {
+                const candidates = report.orphans && report.orphans.rows.some(row =>
+                    row.canQueue && !queuedUids().includes(row.uid));
+                button(48,382,174,selecting ? 'Cancel selection' : 'Select', candidates && !prompt ? () => {
+                    if (selecting) resetSelection();
+                    else selecting = true;
+                    redraw();
+                } : null,'select',40);
+                button(234,382,174,selection.size ? 'Free (' + selection.size + ')' : 'Free',
+                    selection.size && !prompt ? () => confirm('Queue ' + selection.size + ' UIDs? Restart required.',
+                        'cleaner-queue', {items:Array.from(selection.values()),confirm:true}) : null,'free-selected',40);
+            }
         } else if (page === 'backups') {
             const canCreate = !sample && u && !error && !prompt &&
                 (!report.capabilities || report.capabilities.snapshot);
@@ -207,10 +242,10 @@ function tab(dataDir, sample, redraw) {
         const queued = report.orphans && report.orphans.queue;
         const message = error || (sample ? 'Sample data only' : pending ? 'Working…' :
             Number.isInteger(report.backupDeleted) ? report.backupDeleted + ' backups removed' :
-                report.manualQueued ? 'UID ' + report.manualQueued + ' queued. Restart required.' :
+                queuedUids().length ? queuedUids().length + ' queued. Restart required.' :
                 queued ? 'UID ' + queued.uid + ' queued for startup' :
                 report.restore ? 'Package staged for startup' : report.created ? 'Backup created' :
-                    page === 'orphans' && scannedAt ? 'Last scan ' + scannedAt.toLocaleTimeString() : '');
+                    page === 'orphans' && scannedAt ? 'Last scan ' + formatTimestamp(scannedAt) : '');
         cv.text(fit(cv, message, 354, 20, { literal: true }), 49, 480, 20, error ? t.warn : t.dim, { literal: true });
         if (prompt) {
             cv.text(fit(cv, prompt.title, 1044, 29), 483, 166, 29, t.text, { font: 'bold' });
@@ -229,7 +264,7 @@ function tab(dataDir, sample, redraw) {
             if (scans.result) entries.push(['Last action · UID ' + scans.result.uid + ' · ' + scans.result.state,
                 scans.result.error || scans.result.archive || '', null]);
             const groups = new Map();
-            (error ? [] : scans.rows || []).forEach(row => {
+            (scans.rows || []).forEach(row => {
                 const name = row.id || 'Unknown app';
                 if (!groups.has(name)) groups.set(name, []);
                 groups.get(name).push(row);
@@ -241,8 +276,17 @@ function tab(dataDir, sample, redraw) {
                     entries.push([name + ' (' + rows.length + ')', registered.join(' · '), null, true]);
                     rows.sort((a,b) => (b.modifiedAt || 0) - (a.modifiedAt || 0) || b.uid - a.uid).forEach(row => {
                         const modified = Number.isFinite(row.modifiedAt)
-                            ? 'Last modified ' + new Date(row.modifiedAt).toLocaleString() : '';
-                        entries.push(['UID ' + row.uid, modified, () => open('orphan', row)]);
+                            ? 'Last modified ' + formatTimestamp(row.modifiedAt) : '';
+                        const queued = queuedUids().includes(row.uid);
+                        const pick = selecting && row.canQueue && !queued;
+                        const action = !selecting ? () => open('orphan',row) : pick ? () => {
+                            if (selection.has(row.uid)) selection.delete(row.uid);
+                            else if (selection.size + queuedUids().length < 32)
+                                selection.set(row.uid,{uid:row.uid,modifiedAt:row.modifiedAt});
+                            redraw();
+                        } : null;
+                        entries.push(['UID ' + row.uid + (queued ? ' · Queued' : ''), modified, action,
+                            false, pick ? selection.has(row.uid) : null]);
                     });
                 });
         } else if (page === 'orphan') {
@@ -255,7 +299,7 @@ function tab(dataDir, sample, redraw) {
                 if (!error && row.canReclaim) entries.push(['Archive and reclaim', 'Verify ownership and archive before removing the home', !scans.queue ? () => queue('reclaim') : null]);
             }
             (report.manualResults || []).forEach(result => {
-                const when = result.at ? ' · ' + new Date(result.at).toLocaleString() : '';
+                const when = result.at ? ' · ' + formatTimestamp(result.at) : '';
                 entries.push(['Manual recovery: ' + result.status + when, result.reason || '', null]);
                 const followup = result.followup;
                 if (followup) {
@@ -263,7 +307,7 @@ function tab(dataDir, sample, redraw) {
                     if (followup.ownerUid != null) details.push('Owner UID ' + followup.ownerUid);
                     if (followup.quota) details.push('quota: ' + followup.quota);
                     if (followup.references != null) details.push(followup.references + ' references observed');
-                    entries.push(['Read-only follow-up · ' + new Date(followup.at).toLocaleString(),
+                    entries.push(['Read-only follow-up · ' + formatTimestamp(followup.at),
                         details.join(' · ') || 'No ownership details recorded', null]);
                     const blockers = (followup.incompleteReasons || []).concat(
                         followup.error || [], followup.truncated ? ['scan incomplete'] : []);
@@ -287,16 +331,16 @@ function tab(dataDir, sample, redraw) {
                 entries.push(['Update Orphan UID Cleaner', 'Version 0.4.7 or later is required.', null]);
             if (cleaner && cleaner.installed && !cleaner.upgradeRequired) {
                 (cleaner.manualHistory || []).forEach(result => {
-                    const when = result.at ? ' · ' + new Date(result.at).toLocaleString() : '';
+                    const when = result.at ? ' · ' + formatTimestamp(result.at) : '';
                     entries.push(['UID ' + result.uid + ' · ' + result.status + when, result.reason || '', null]);
                 });
                 const status = cleaner.status;
                 if (!status) entries.push(['No cleanup report yet', 'Reports appear after the cleaner runs at startup.', null]);
                 else {
                     entries.push([status.counts.free + ' free · ' + status.counts.held + ' held',
-                        new Date(status.at).toLocaleString(), null]);
+                        formatTimestamp(status.at), null]);
                     (status.history || []).forEach(run => {
-                        entries.push([new Date(run.at).toLocaleString() + ' · ' + run.released + ' released',
+                        entries.push([formatTimestamp(run.at) + ' · ' + run.released + ' released',
                             run.stopReason, null]);
                         (run.apps || []).forEach(app => entries.push([app.app || 'Unknown app',
                             app.uids.join(', ') + ' · Backups verified before release', null]));
@@ -335,10 +379,18 @@ function tab(dataDir, sample, redraw) {
             cv.roundRect(480, y, 1060, height, 10, index % 2 ? t.panelBottom : t.panelTop);
             const titleSize = compact && entry[1] ? 16 : 24;
             const subtitleSize = compact ? 13 : 18;
-            cv.text(fit(cv, entry[0], 980, titleSize, { literal: true, font: 'bold' }), 497,
+            const left = typeof entry[4] === 'boolean' ? 527 : 497;
+            if (left === 527) {
+                cv.roundRect(497,y+8,17,17,3,entry[4] ? t.cold : t.dim);
+                if (entry[4]) {
+                    cv.line(500,y+16,504,y+20,2,t.panelBottom);
+                    cv.line(504,y+20,511,y+12,2,t.panelBottom);
+                }
+            }
+            cv.text(fit(cv, entry[0], 980-(left-497), titleSize, { literal: true, font: 'bold' }), left,
                 y + (compact ? entry[1] ? 16 : 24 : 23), titleSize, entry[3] ? t.cold : t.text,
                 { font: 'bold', literal: true });
-            if (entry[1]) cv.text(fit(cv, entry[1], 1000, subtitleSize, { literal: true }), 497,
+            if (entry[1]) cv.text(fit(cv, entry[1], 1000-(left-497), subtitleSize, { literal: true }), left,
                 y + (compact ? 34 : 44), subtitleSize, t.dim, { literal: true });
             if (entry[2] && !pending) cv.target(480, y, 1060, height, entry[2], 'maintenance-row-' + (scroll + index));
         });

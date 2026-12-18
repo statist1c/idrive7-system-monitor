@@ -84,7 +84,7 @@ function inventory(uidFilter) {
             (row.modifiedAt === prior.modifiedAt && row.uid > prior.uid)) newest.set(row.id,row);
     }
     const component = optional('/var/opt/orphan-uid-cleaner/current/component.json');
-    const supportsQueue = component && /^0\.4\.(?:[89]|[1-9]\d+)$/.test(component.version);
+    const supportsQueue = component && supportsManualBatches(/^(\d+)\.(\d+)\.(\d+)$/.exec(component.version));
     if (supportsQueue && uidFilter) {
         const full = inventory();
         const match = full.orphans.rows.find(row => row.uid === uidFilter);
@@ -94,7 +94,7 @@ function inventory(uidFilter) {
             row.canQueue = row.modifiedAt !== null && apps.has(row.id) && newest.get(row.id) !== row;
         });
     }
-    return {uids:{min,max,free,orphaned},orphans:{available:true,rows},capabilities:{snapshot:false}};
+    return {uids:{min,max,free,orphaned},orphans:{available:true,rows,queuedUids:queuedRequests().map(item => item.uid)},capabilities:{snapshot:false}};
 }
 
 function backupManifest(name) {
@@ -195,6 +195,26 @@ function diagnosticReporting(request, enabledByDefault) {
     return {supported:true,configured,host,enabled:configured && settings.enabled === true};
 }
 
+const manualFile = path.join(cleanerDirectory,'manual-request.json');
+const manualBatches = path.join(cleanerDirectory,'manual-queue');
+
+function supportsManualBatches(version) {
+    return version && (+version[1] > 0 || +version[2] > 4 || (+version[2] === 4 && +version[3] >= 14));
+}
+
+function queuedRequests() {
+    const legacy = optional(manualFile);
+    const requests = legacy ? [legacy] : [];
+    let names;
+    try { names = fs.readdirSync(manualBatches).sort(); }
+    catch (error) { if (error.code === 'ENOENT') return requests; throw error; }
+    for (const name of names.filter(name => /^\d{13}-[a-f0-9]{16}\.json$/.test(name))) {
+        const batch = optional(path.join(manualBatches,name));
+        if (Array.isArray(batch)) requests.push(...batch);
+    }
+    return requests;
+}
+
 function cleanerControl(request) {
     const file = path.join(cleanerDirectory,'automatic-off');
     const installed = fs.existsSync('/var/opt/orphan-uid-cleaner/current/boot-cleanup.js');
@@ -204,50 +224,66 @@ function cleanerControl(request) {
     if (!version || !(Number(version[1]) || Number(version[2]) > 4 ||
         (Number(version[2]) === 4 && Number(version[3]) >= 7)))
         return {installed:true, upgradeRequired:true};
-    const manual = path.join(cleanerDirectory,'manual-request.json');
     if (request.action === 'cleaner-queue') {
-        if (Number(version[1]) === 0 && Number(version[2]) === 4 && Number(version[3]) < 8)
+        if (!supportsManualBatches(version))
             throw new Error('Update Orphan UID Cleaner to queue recovery');
-        if (request.confirm !== true || !Number.isSafeInteger(request.uid) ||
-            !Number.isSafeInteger(request.modifiedAt))
-            throw new Error('Confirm the selected orphan UID');
+        const items = request.items === undefined ? [request] : request.items;
+        if (request.confirm !== true || !Array.isArray(items) || !items.length || items.length > 32 ||
+            items.some(item => !item || !Number.isSafeInteger(item.uid) || !Number.isSafeInteger(item.modifiedAt)) ||
+            new Set(items.map(item => item.uid)).size !== items.length)
+            throw new Error('Confirm up to 32 distinct orphan UIDs');
+        const queued = new Set(queuedRequests().map(item => item.uid));
+        const additions = items.filter(item => !queued.has(item.uid));
+        if (queued.size + additions.length > 32) throw new Error('Startup queue limit is 32 UIDs');
         const result = inventory();
-        const row = result.orphans.rows.find(item => item.uid === request.uid);
-        if (!row || !validName.test(row.id || '') || row.modifiedAt !== request.modifiedAt)
-            throw new Error('Orphan home changed or no longer exists');
-        const entry = optional(path.join(registry,row.id+'.json'));
-        const activeUid = entry && entry.userId;
-        if (!Number.isSafeInteger(activeUid) || activeUid === row.uid)
-            throw new Error('No matching registered copy');
-        const directory = home(row.uid);
-        const stat = fs.lstatSync(directory);
-        const old = json(path.join(directory,'source/package.json'));
-        const current = json(path.join(home(activeUid),'source/package.json'));
-        if (!stat.isDirectory() || stat.mtime.getTime() !== row.modifiedAt || old.name !== row.id ||
-            current.name !== row.id || old.mguLocalOnly === true || current.mguLocalOnly === true)
-            throw new Error('Only matching BMW orphan homes can be queued');
-        const newer = result.orphans.rows.some(item => item.id === row.id &&
-            (item.modifiedAt > row.modifiedAt || (item.modifiedAt === row.modifiedAt && item.uid > row.uid)));
-        if (!newer) throw new Error('The newest orphaned home is retained');
+        const batch = additions.map(selection => {
+            const row = result.orphans.rows.find(item => item.uid === selection.uid);
+            if (!row || !validName.test(row.id || '') || row.modifiedAt !== selection.modifiedAt)
+                throw new Error('Orphan home changed or no longer exists');
+            const entry = optional(path.join(registry,row.id+'.json'));
+            const activeUid = entry && entry.userId;
+            if (!Number.isSafeInteger(activeUid) || activeUid === row.uid)
+                throw new Error('No matching registered copy');
+            const directory = home(row.uid);
+            const stat = fs.lstatSync(directory);
+            const old = json(path.join(directory,'source/package.json'));
+            const current = json(path.join(home(activeUid),'source/package.json'));
+            if (!stat.isDirectory() || stat.mtime.getTime() !== row.modifiedAt || old.name !== row.id ||
+                current.name !== row.id || old.mguLocalOnly === true || current.mguLocalOnly === true)
+                throw new Error('Only matching BMW orphan homes can be queued');
+            const newer = result.orphans.rows.some(item => item.id === row.id &&
+                (item.modifiedAt > row.modifiedAt || (item.modifiedAt === row.modifiedAt && item.uid > row.uid)));
+            if (!newer) throw new Error('The newest orphaned home is retained');
+            return {uid:row.uid,app:row.id,activeUid,mtime:row.modifiedAt,
+                inode:stat.ino,device:stat.dev,at:new Date().toISOString()};
+        });
+        if (!batch.length) return {queuedUid:items[0].uid,queuedUids:Array.from(queued)};
         try { fs.mkdirSync(cleanerDirectory,0o700); }
         catch (error) { if (error.code !== 'EEXIST') throw error; }
         const state = fs.lstatSync(cleanerDirectory);
         if (!state.isDirectory() || state.uid !== 0 || (state.mode & 0o077))
             throw new Error('Unsafe cleaner settings directory');
-        const temp = manual+'.'+process.pid+'.next';
+        try { fs.mkdirSync(manualBatches,0o700); }
+        catch (error) { if (error.code !== 'EEXIST') throw error; }
+        const queueState = fs.lstatSync(manualBatches);
+        if (!queueState.isDirectory() || queueState.uid !== 0 || (queueState.mode & 0o077))
+            throw new Error('Unsafe cleaner queue directory');
+        const filename = path.join(manualBatches,Date.now()+'-'+require('crypto').randomBytes(8).toString('hex')+'.json');
+        const temp = filename+'.next';
         const fd = fs.openSync(temp,'wx',0o600);
         try {
-            fs.writeFileSync(fd,JSON.stringify({uid:row.uid,app:row.id,activeUid,mtime:row.modifiedAt,
-                inode:stat.ino,device:stat.dev,at:new Date().toISOString()}));
+            fs.writeFileSync(fd,JSON.stringify(batch));
             fs.fsyncSync(fd);
-            fs.linkSync(temp,manual);
-        } catch (error) {
-            if (error.code === 'EEXIST') throw new Error('A UID recovery is already queued');
-            throw error;
-        } finally { fs.closeSync(fd); fs.unlinkSync(temp); }
-        const dirfd = fs.openSync(cleanerDirectory,'r');
-        try { fs.fsyncSync(dirfd); } finally { fs.closeSync(dirfd); }
-        return {queuedUid:row.uid};
+            fs.renameSync(temp,filename);
+        } finally {
+            fs.closeSync(fd);
+            if (fs.existsSync(temp)) fs.unlinkSync(temp);
+        }
+        for (const directory of [manualBatches,cleanerDirectory]) {
+            const dirfd = fs.openSync(directory,'r');
+            try { fs.fsyncSync(dirfd); } finally { fs.closeSync(dirfd); }
+        }
+        return {queuedUid:items[0].uid,queuedUids:Array.from(queued).concat(batch.map(item => item.uid))};
     }
     if (request.action === 'cleaner-automatic') {
         if (request.confirm !== true || typeof request.enabled !== 'boolean')
@@ -331,8 +367,8 @@ function manualResults(uid) {
     const followup = uid == null ? null : optional(path.join(recovery,'manual-followup-'+uid+'.json'));
     const match = followup && rows.find(row => row.at === followup.attemptAt);
     if (match) match.followup = followup;
-    const queued = optional(path.join(cleanerDirectory,'manual-request.json'));
-    if (queued && (uid == null || queued.uid === uid)) rows.push({uid:queued.uid,at:queued.at || null,status:'Queued'});
+    queuedRequests().filter(item => uid == null || item.uid === uid).forEach(item =>
+        rows.push({uid:item.uid,at:item.at || null,status:'Queued'}));
     return rows.reverse().slice(0,5);
 }
 
@@ -437,8 +473,7 @@ if (require.main === module) {
         report.orphans = rows.sort((a,b) => (a.id || '').localeCompare(b.id || '') ||
             (b.modifiedAt || 0) - (a.modifiedAt || 0) || b.uid - a.uid)
             .map(({uid,id,modifiedAt,canQueue}) => ({uid,id,modifiedAt,canQueue:canQueue === true}));
-        const queued = optional(path.join(cleanerDirectory,'manual-request.json'));
-        report.queuedUid = queued && Number.isSafeInteger(queued.uid) ? queued.uid : null;
+        report.queuedUid = (queuedRequests()[0] || {}).uid || null;
         return report;
     });
 }
