@@ -52,6 +52,8 @@ With Maintenance Tool 0.3.1 and Orphan UID Cleaner 0.4.8, **Free (Remove)** besi
 
 With Maintenance Tool 0.4.5 and Cleaner 0.4.14, queue several UIDs individually with **Free (Remove)** or use **Select** in **Orphaned UIDs**, tick any orphaned row, and choose **Free**. The registered copy is display-only. The confirmation shows how many selections can be queued and how many are already queued or ineligible. The Cleaner processes requests in order at startup and carries unfinished requests to a later reboot when the cleanup time or backup budget is reached. Maintenance timestamps use DD/MM/YYYY followed by the local time.
 
+With Maintenance Tool 0.4.6 and Cleaner 0.4.19, newly confirmed requests record additional home identity information so a filesystem device number change at reboot can be distinguished from a changed home. Refresh both Store sources before making new selections.
+
 UID details show recent manual requests and results with timestamps and the specific reason for refusals. With Cleaner 0.4.9 and Maintenance Tool 0.4.2, a refused ownership case can also show the read-only follow-up and which checks remain incomplete.
 
 **Backups** can delete an individual MGU Deploy rollback snapshot or all removable snapshots with Maintenance Tool 0.4.1. Both actions require confirmation and permanently remove the selected rollback copies. The factory `stock` set and Orphan UID Cleaner archives are excluded. Deletion waits for you to retry if MGU Deploy is busy. Where the standalone tool is absent, System Monitor can still connect to a compatible installation of the earlier updater-backed patch.

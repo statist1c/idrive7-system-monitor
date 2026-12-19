@@ -236,6 +236,8 @@ function cleanerControl(request) {
         const additions = items.filter(item => !queued.has(item.uid));
         if (queued.size + additions.length > 32) throw new Error('Startup queue limit is 32 UIDs');
         const result = inventory();
+        const identityFile = '/var/opt/orphan-uid-cleaner/current/manual-identity.js';
+        const identity = fs.existsSync(identityFile) ? require(identityFile) : null;
         const batch = additions.map(selection => {
             const row = result.orphans.rows.find(item => item.uid === selection.uid);
             if (!row || !validName.test(row.id || '') || row.modifiedAt !== selection.modifiedAt)
@@ -254,8 +256,13 @@ function cleanerControl(request) {
             const newer = result.orphans.rows.some(item => item.id === row.id &&
                 (item.modifiedAt > row.modifiedAt || (item.modifiedAt === row.modifiedAt && item.uid > row.uid)));
             if (!newer) throw new Error('The newest orphaned home is retained');
-            return {uid:row.uid,app:row.id,activeUid,mtime:row.modifiedAt,
+            const request = {uid:row.uid,app:row.id,activeUid,mtime:row.modifiedAt,
                 inode:stat.ino,device:stat.dev,at:new Date().toISOString()};
+            if (identity) {
+                request.identity = identity.capture(directory,stat);
+                if (!request.identity) throw new Error('Could not verify orphan home identity');
+            }
+            return request;
         });
         if (!batch.length) return {queuedUid:items[0].uid,queuedUids:Array.from(queued)};
         try { fs.mkdirSync(cleanerDirectory,0o700); }
