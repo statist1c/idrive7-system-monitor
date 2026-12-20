@@ -2,6 +2,8 @@
 
 An activity monitor for BMW iDrive 7 head units (MGU): what uses the head unit's memory and processor. It is installed through the [MGU Store](https://github.com/robertnisipeanu/mgu-store) and runs on the app runtime and GPU renderer from [cauliflowermossgrape/idrive7-apps](https://github.com/cauliflowermossgrape/idrive7-apps).
 
+**System Monitor and its Maintenance Tool are car-tested and working on a 2019 BMW 530e with iDrive 7.** The current Store packages target iDrive 7. We’re looking for iDrive 8 testers to validate the app and Maintenance workflows on real vehicles.
+
 | App | Version | Internet | Reads from the car |
 | :--- | :---: | :---: | :--- |
 | [System Monitor](#system-monitor) | 1.1.19 | No | Head-unit processes and app inventory |
