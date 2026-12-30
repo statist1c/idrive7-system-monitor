@@ -6,7 +6,7 @@ An activity monitor for BMW iDrive 7 head units (MGU): what uses the head unit's
 
 | App | Version | Internet | Reads from the car |
 | :--- | :---: | :---: | :--- |
-| [System Monitor](#system-monitor) | 1.1.19 | No | Head-unit processes and app inventory |
+| [System Monitor](#system-monitor) | 1.1.20 | No | Head-unit processes and app inventory |
 
 ## Install
 
@@ -30,7 +30,7 @@ Shows what uses the head unit's memory and processor, like a computer's activity
 - Process details include **Kill process**. It requests a graceful stop through the maintenance backend for eligible third-party app processes. BMW, system and protected app processes cannot be stopped here.
 - Foreground only: nothing is read or drawn while the app is off screen, and leaving it lets go of everything it gathered. The head unit ends the idle process itself (an app may not quit on its own: the head unit treats that as a crash).
 
-**MGU network** on Overview shows up to two active non-loopback IPv4 addresses with their subnet masks and interface names. Link-local addresses appear first.
+**Maintenance → Network** lists non-loopback IPv4 addresses and subnet masks. When present, `socnet0` and `vethhost0` appear first, followed by `vlan144`. Scroll to see additional addresses. This view is read-only.
 
 ## Maintenance tab
 

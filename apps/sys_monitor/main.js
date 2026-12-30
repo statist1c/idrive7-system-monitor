@@ -18,7 +18,6 @@
  * and says so.
  */
 const path = require('path');
-const os = require('os');
 const mgu = require('./kit/mgu');
 const { withAlpha } = require('./kit/canvas');
 const G = require('./kit/gauges');
@@ -268,7 +267,7 @@ mgu.run({
             if (cv.own) cv.target(24 + 4 * ((1552 - 64) / 5 + 16), 44, (1552 - 64) / 5, 115, () => { page = PG_CPU; redraw(); }, 'tile_cpu', 8);
 
             // left: what uses the most memory (a tap or press: its details)
-            const p = G.panelExact(cv, t, 24, 176, 760, 280 + ex, 'Using the most memory');
+            const p = G.panelExact(cv, t, 24, 176, 760, 336 + ex, 'Using the most memory');
             if (snap.restricted) drawRestricted(cv, t, 48, 270);
             else {
                 const top = rows(true, 'mem'), most = top.length ? top[0].mem : 1;
@@ -310,26 +309,6 @@ mgu.run({
             if (snap.ncpu) facts.push(snap.ncpu + ' cores');
             if (snap.uptime != null) facts.push('up ' + fmtAge(snap.uptime));
             cv.text(facts.join('  ·  '), 1552, ly, 20, t.dim, { align: 'right' });
-            const interfaces = sample ? {'eth0':[{family:'IPv4',address:'169.254.90.58',netmask:'255.255.0.0'}]} :
-                os.networkInterfaces();
-            const addresses = [];
-            Object.keys(interfaces).sort().forEach(name => {
-                (interfaces[name] || []).forEach(info => {
-                    if (!info.internal && (info.family === 'IPv4' || info.family === 4))
-                        addresses.push({name, address:info.address, mask:info.netmask});
-                });
-            });
-            addresses.sort((a,b) => Number(b.address.indexOf('169.254.') === 0) - Number(a.address.indexOf('169.254.') === 0));
-            G.panelExact(cv, t, 24, 464 + ex, 760, 48, '');
-            cv.text('MGU network', 48, 495 + ex, 18, t.text, {font:'bold'});
-            const visibleAddresses = addresses.slice(0, 2);
-            const addressWidth = visibleAddresses.length > 1 ? 285 : 580;
-            visibleAddresses.forEach((row, index) => {
-                const label = row.name + ' · ' + row.address + ' · ' + (row.mask || 'Mask unavailable');
-                cv.text(fitText(cv, label, addressWidth, 16, {literal:true}),
-                    180 + index * 296, 495 + ex, 16, t.dim, {literal:true});
-            });
-            if (!visibleAddresses.length) cv.text('No IPv4 address available',180,495 + ex,16,t.dim);
             return ex;
         }
 

@@ -272,6 +272,11 @@ async function scenario(m, name) {
     a.look('overview');
     await a.tab(1); a.look('processor');
     await a.tab(3); a.look('maintenance');
+    await a.tap('maintenance-network'); a.look('network');
+    assert.deepStrictEqual(frame.texts.filter(b => /^\d+\.\d+\.\d+\.\d+$/.test(b.s) && !b.s.startsWith('255.')).map(b => b.s),
+        ['192.168.16.101', '169.254.90.58', '192.0.2.144', '169.254.177.199']);
+    assert(!a.keys('maintenance-free').length);
+    await a.tap('maintenance-back');
     await a.tap('maintenance-scan'); a.look('maintenance orphan scan');
     await a.tap('maintenance-row-1'); a.look('maintenance UID detail');
     await a.tap('maintenance-back');

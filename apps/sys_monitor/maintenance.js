@@ -1,6 +1,7 @@
 'use strict';
 const fs = require('fs');
 const net = require('net');
+const os = require('os');
 const path = require('path');
 
 const SERVICE_SOCKET = '/run/system-monitor-maintenance/control.sock';
@@ -67,6 +68,27 @@ function canOfferStop(row, sample) {
 
 const rowHeight = 38;
 
+function sampleNetwork() {
+    const ipv4 = (address, netmask) => [{family: 'IPv4', address, netmask}];
+    return {
+        socnet0: ipv4('192.168.16.101', '255.255.255.0'),
+        vethhost0: ipv4('169.254.90.58', '255.255.0.0'),
+        vlan144: ipv4('192.0.2.144', '255.255.255.0'),
+        eth0: ipv4('169.254.177.199', '255.255.0.0')
+    };
+}
+
+function networkRows(interfaces) {
+    const first = [], aliases = [];
+    const rank = name => name === 'socnet0' ? 0 : name === 'vethhost0' ? 1 : name === 'vlan144' ? 2 : 3;
+    Object.keys(interfaces).sort((a, b) => rank(a) - rank(b) || a.localeCompare(b)).forEach(name => {
+        const rows = (interfaces[name] || []).filter(info => !info.internal &&
+            (info.family === 'IPv4' || info.family === 4));
+        rows.forEach((info, i) => (i ? aliases : first).push([name, info.address, info.netmask || 'Unavailable']));
+    });
+    return first.concat(aliases);
+}
+
 function formatTimestamp(value) {
     const date = new Date(value);
     const day = String(date.getDate()).padStart(2,'0');
@@ -131,6 +153,11 @@ function tab(dataDir, sample, redraw) {
         reviewed = null;
         delete report.manualResults;
         page = next; chosen = item || null; scroll = 0; prompt = null;
+        if (next === 'network') {
+            error = '';
+            redraw();
+            return Promise.resolve();
+        }
         if (next === 'cleaner') {
             delete report.cleaner;
             return send('cleaner-status');
@@ -179,7 +206,7 @@ function tab(dataDir, sample, redraw) {
             'cleaner-queue', {items:eligible.map(row => ({uid:row.uid,modifiedAt:row.modifiedAt})),confirm:true});
     }
     function draw(cv, t, G, fit, withAlpha) {
-        const title = page === 'orphans' ? 'Orphaned UIDs' : page === 'orphan' ? 'UID ' + chosen.uid :
+        const title = page === 'network' ? 'MGU network' : page === 'orphans' ? 'Orphaned UIDs' : page === 'orphan' ? 'UID ' + chosen.uid :
             page === 'backup' ? 'Backup contents' : page === 'cleaner' ? 'Orphan UID Cleaner' : 'Backups';
         G.panel(cv, t, 24, 44, 408, 454, 'MAINTENANCE');
         G.panel(cv, t, 450, 44, 1126, 454, title);
@@ -196,9 +223,17 @@ function tab(dataDir, sample, redraw) {
                 {key:'maintenance-free', busy:pending});
         }
         const u = report.uids;
-        cv.text(u ? String(u.free) : '--', 48, 146, 53, t.cold, { font: 'bold' });
-        cv.text('FREE APP UIDS', 50, 180, 20, t.dim, { font: 'bold' });
-        cv.text(u ? u.orphaned + ' held without an app' : 'UID inventory unavailable', 48, 218, 23, t.text);
+        let addresses = [], unavailable = false;
+        if (page === 'network') {
+            try { addresses = networkRows(sample ? sampleNetwork() : os.networkInterfaces()); }
+            catch (e) { unavailable = true; }
+            cv.text(unavailable ? '--' : String(addresses.length), 48, 146, 53, t.cold, {font:'bold'});
+            cv.text(addresses.length === 1 ? 'IPv4 ADDRESS' : 'IPv4 ADDRESSES', 50, 180, 20, t.dim, {font:'bold'});
+        } else {
+            cv.text(u ? String(u.free) : '--', 48, 146, 53, t.cold, { font: 'bold' });
+            cv.text('FREE APP UIDS', 50, 180, 20, t.dim, { font: 'bold' });
+            cv.text(u ? u.orphaned + ' held without an app' : 'UID inventory unavailable', 48, 218, 23, t.text);
+        }
         const button = (x, y, w, label, run, key, height = 45) => G.button(cv, t, x, y, w, height, label, run,
             { key: 'maintenance-' + key, busy: pending });
         const menu = (y, label, run, key, submenu) => {
@@ -212,20 +247,21 @@ function tab(dataDir, sample, redraw) {
             if (selecting) button(278, 99, 130, 'Back', () => { resetSelection(); redraw(); }, 'back');
             else button(278, 99, 130, 'Scan', scan, 'scan');
         }
-        if (page === 'backups' || page === 'backup' || page === 'cleaner')
+        if (page === 'backups' || page === 'backup' || page === 'cleaner' || page === 'network')
             button(278, 99, 130, 'Back', page === 'backup' ? back : () => open('orphans'), 'back');
-        if (page === 'orphans' || page === 'orphan') {
-            menu(246, 'Orphaned UIDs', () => open('orphans'), 'orphans');
-            menu(289, 'Backups', () => open('backups'), 'backups', true);
-            menu(332, 'Orphan UID Cleaner', () => open('cleaner'), 'cleaner', true);
+        if (page === 'orphans' || page === 'orphan' || page === 'network') {
+            menu(235, 'Orphaned UIDs', () => open('orphans'), 'orphans', page === 'network');
+            menu(278, 'Backups', () => open('backups'), 'backups', true);
+            menu(321, 'Orphan UID Cleaner', () => open('cleaner'), 'cleaner', true);
+            menu(364, 'Network', () => open('network'), 'network', page !== 'network');
             if (page === 'orphans') {
                 const candidates = report.orphans && report.orphans.rows.length > 0;
-                button(48,382,174,selecting ? 'Cancel selection' : 'Select', candidates && !prompt ? () => {
+                button(48,414,174,selecting ? 'Cancel selection' : 'Select', candidates && !prompt ? () => {
                     if (selecting) resetSelection();
                     else selecting = true;
                     redraw();
                 } : null,'select',40);
-                button(234,382,174,selection.size ? 'Free (' + selection.size + ')' : 'Free',
+                button(234,414,174,selection.size ? 'Free (' + selection.size + ')' : 'Free',
                     selection.size && !prompt ? freeSelected : null,'free-selected',40);
             }
         } else if (page === 'backups') {
@@ -249,6 +285,29 @@ function tab(dataDir, sample, redraw) {
                     'Stop sending diagnostic reports?' : 'Send UID changes and cleanup refusals to ' + reporting.host + '?',
                     'cleaner-reporting', {enabled:!reporting.enabled,confirm:true}) : null, 'cleaner-reporting');
             cv.text('Uploads redacted UID diagnostics', 56, 380, 17, t.dim);
+        }
+        if (page === 'network') {
+            if (sample) cv.text('Sample data only', 49, 480, 20, t.dim);
+            const xs = [498, 838, 1200];
+            ['INTERFACE', 'IPv4 ADDRESS', 'SUBNET MASK'].forEach((label, i) =>
+                cv.text(label, xs[i], 125, 20, t.dim, {font:'bold'}));
+            const count = 6, step = 58;
+            scroll = Math.min(scroll, Math.max(0, addresses.length - count));
+            cv.scroll = addresses.length > count;
+            if (!addresses.length) cv.text(unavailable ? 'Network information unavailable' : 'No IPv4 address available', 498, 176, 24, t.dim);
+            addresses.slice(scroll, scroll + count).forEach((row, i) => {
+                const y = 138 + step * i;
+                cv.roundRect(480, y, 1060, step - 5, 10, i % 2 ? t.panelBottom : t.panelTop);
+                row.forEach((value, col) => {
+                    const opt = {font: col === 0 ? 'bold' : 'num', literal:true};
+                    cv.text(fit(cv, value, 320, 27, opt), xs[col], y + 36, 27, col === 1 ? t.cold : t.text, opt);
+                });
+            });
+            if (cv.scroll) {
+                const height = count * step - 5, thumb = height * count / addresses.length;
+                cv.roundRect(1559, 138 + (height - thumb) * scroll / (addresses.length - count), 6, thumb, 3, withAlpha(t.text, 0.3));
+            }
+            return;
         }
         const queued = report.orphans && report.orphans.queue;
         const message = error || (sample ? 'Sample data only' : pending ? 'Working…' :
@@ -411,7 +470,7 @@ function tab(dataDir, sample, redraw) {
                 6, thumb, 3, withAlpha(t.text, 0.3));
         }
     }
-    return { draw, open, scrollStep: () => page === 'orphans' ? rowHeight : 61, scroll: amount => { scroll = Math.max(0, scroll + amount); redraw(); } };
+    return { draw, open, scrollStep: () => page === 'orphans' ? rowHeight : page === 'network' ? 58 : 61, scroll: amount => { scroll = Math.max(0, scroll + amount); redraw(); } };
 }
 
 module.exports = { tab, request, canOfferStop };
